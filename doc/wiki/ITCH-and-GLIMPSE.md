@@ -56,6 +56,7 @@ Only authoritative committed book changes, after invariant validation, generate 
 
 | Engine action | ITCH publication |
 |---|---|
+| Validated session-start seed | Add Order (`A`) for its resting leaves; no synthetic FIX NEW acknowledgment |
 | GTC LIMIT remainder first rests | Add Order without MPID (`A`) for resting leaves |
 | Fill consumes a displayed passive order | Order Executed (`E`), or Executed With Price (`C`) if needed |
 | Explicit cancellation or self-trade prevention removes displayed leaves | Order Delete (`D`) |
@@ -65,7 +66,9 @@ Only authoritative committed book changes, after invariant validation, generate 
 
 One fill emits exactly one passive-side `E` or `C`; Match Number is the engine fill's trade ID. MARKET/IOC remainders never rest, so they never receive an Add for an unexecuted remainder. Run boundaries also publish system/directory/trading-state messages. This version does not publish `F`, `U`, `P`, `Q` or `B`.
 
-A changed book publishes one final immutable REST/WebSocket snapshot separately from its order-by-order feed events. These interfaces have different sequencing and should not be conflated.
+A changed book creates a final immutable snapshot for REST/WebSocket separately from its order-by-order feed events. Optional WebSocket publication coalescing can delay or replace trade-free snapshots; it does not change ITCH event cadence. These interfaces have different sequencing and should not be conflated.
+
+Native `initial_orders` seeds are published after the new feed session opens. Seed Add events are packetized as an ordered batch within `max_payload_bytes`, so a large initial book is not emitted as one oversized UDP datagram. REST/WebSocket initial depth and a fresh GLIMPSE spin reflect the same committed resting state. Use [CoinAPI Replay](https://github.com/lehajamb/mockx/wiki/CoinAPI-Replay) to initialize from a capture snapshot, then apply increments through real FIX clients.
 
 ## MoldUDP64 sequencing
 
@@ -118,9 +121,11 @@ Run end/reset/shutdown revokes active and cached GLIMPSE spins before ITCH end m
 
 ## Source references
 
-- [ITCH publisher and run lifecycle](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/src/mockx/itch_delivery.py)
-- [ITCH encoding](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/src/mockx/itch_encoder.py)
-- [MoldUDP64 transport](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/src/mockx/moldudp64_transport.py)
-- [GLIMPSE service](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/src/mockx/glimpse_service.py)
-- [GLIMPSE contract tests](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/tests/test_glimpse_service.py)
-- [Feed replacement tests](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/tests/test_replace_feeds.py)
+- [ITCH publisher and run lifecycle](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/src/mockx/itch_delivery.py)
+- [ITCH encoding](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/src/mockx/itch_encoder.py)
+- [MoldUDP64 transport](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/src/mockx/moldudp64_transport.py)
+- [GLIMPSE service](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/src/mockx/glimpse_service.py)
+- [GLIMPSE contract tests](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/tests/test_glimpse_service.py)
+- [Initial-book packetization tests](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/tests/test_initial_book_packetization.py)
+- [Native seeded-book and FIX cancel tests](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/tests/test_replay_session_api.py)
+- [Feed replacement tests](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/tests/test_replace_feeds.py)

@@ -22,13 +22,14 @@ A representative response is:
   "status": "session_started",
   "session_id": "quickstart",
   "run_generation": 1,
-  "starting_time": "1970-01-01T00:00:00+00:00"
+  "starting_time": "1970-01-01T00:00:00+00:00",
+  "seed_orders": []
 }
 ```
 
-Use `run_id` in new requests. Its length must be 1-128 characters; the implementation also accepts `session_id` as an input alias. Responses identify the run with `session_id`. Unknown request fields are rejected. This version has no session-start input for loading resting orders; seed liquidity through FIX.
+Use `run_id` in new requests. Its length must be 1-128 characters; the implementation also accepts `session_id` as an input alias. Responses identify the run with `session_id`. Unknown request fields are rejected. Optional `initial_orders` installs a validated resting GTC limit book; the response always includes `seed_orders` mappings. Omit the batch for an empty start. See the complete [seed request and response](https://github.com/lehajamb/mockx/wiki/REST-API#seed-an-initial-book).
 
-A successful start flushes inactive metrics, closes existing WebSockets, resets engine/scheduler/run-local metrics, reseeds the RNG from `execution.random_seed`, allocates a new run generation, and initializes enabled feeds. Each symbol begins with an empty book, and an initial empty book snapshot is admitted to metrics persistence.
+A successful start flushes inactive metrics, closes existing WebSockets, resets engine/scheduler/run-local metrics, reseeds the RNG from `execution.random_seed`, allocates a new run generation, and initializes enabled feeds. Each symbol begins with its seeded book, or an empty book if no seeds were supplied; this initial snapshot is admitted to metrics persistence. Seed validation is atomic and precedes destructive reset. Configured ownership, exact grids, process-lifetime FIX ID claims and an uncrossed book are required. Seeds produce no synthetic NEW acknowledgments or historical inbound-latency samples. Their active/resting quantities are visible immediately without incrementing submitted/accepted counters.
 
 Use a distinct run ID for a distinct logical run. Replaying identical input under the same run ID intentionally reproduces persistence identities; it is not a way to retain two separate database runs.
 
@@ -40,7 +41,18 @@ POST /api/v1/session/end
 
 Successful completion returns `status="session_ended"`, the ended identifiers, and `final_stats`. Those statistics contain the ended run's business metrics, run persistence outcomes, and scheduler diagnostics. Process-lifetime totals remain available from `/stats` and are not included in `final_stats`.
 
-Ending when no run is open is idempotent: `status="no_active_session"` and `session_id`, `run_generation`, and `final_stats` are all null.
+For cleanup owned by a launcher, include the generation returned at start:
+
+```http
+POST /api/v1/session/end
+Content-Type: application/json
+
+{"expected_run_generation":1}
+```
+
+Replace `1` with your actual generation. A mismatch returns `409 RUN_GENERATION_MISMATCH` before altering the current run. The optional guard belongs only to session end; advance-time still accepts only its existing relative or absolute target.
+
+Ending without a guard when no run is open is idempotent: `status="no_active_session"` and `session_id`, `run_generation`, and `final_stats` are all null.
 
 ## Lifecycle states
 
@@ -105,15 +117,22 @@ Administrative advancement captures and flushes pending FIX ingress before runni
 ```yaml
 scheduler:
   mode: realtime
+  rate: 1.0
   interval_ms: 10
 ```
 
-While lifecycle is `ACTIVE` or `RUN_FAILED`, each non-busy asyncio interval advances simulated time by `interval_ms`. Ordering at a given simulated timestamp is deterministic, but its relationship to host scheduling is not. Manual advancement returns `409 CLOCK_MODE_CONFLICT` in this mode. The two-venue SOR fixtures use realtime mode.
+While lifecycle is `ACTIVE` or `RUN_FAILED`, the target is the run's anchor time plus monotonic elapsed real time multiplied by `rate`. The rate defaults to `1.0` and must be finite in `(0, 1]`; `0.5` runs at half speed. `interval_ms` controls wake frequency, not the amount of simulated time added per wake. Catch-up steps advance at most 100 simulated milliseconds and yield between chunks. Anchors reset for every generation, so time spent between runs is not replayed into a new one.
+
+`/stats.scheduler` reports `current_time`, `mode`, `rate` and `realtime_lag_ms`. Lag is how far simulated time trails the elapsed-time target, in simulated milliseconds; external mode reports zero. An overloaded host can accumulate lag. Deterministic equal-time event ordering does not make live network arrival times reproducible across runs.
+
+Manual advancement returns `409 CLOCK_MODE_CONFLICT` in realtime mode. The two-venue SOR fixtures and [CoinAPI Replay](https://github.com/lehajamb/mockx/wiki/CoinAPI-Replay) use realtime mode.
 
 ## Failure and recovery
 
 | Condition | What to do |
 |---|---|
+| `RUN_GENERATION_MISMATCH` during cleanup | Your run was superseded; do not end the new generation. Inspect current state. |
+| `INVALID_INITIAL_BOOK` | Correct the entire seed batch and use unused FIX client IDs; nothing was installed. |
 | FIX client waits for reports in external mode | Advance simulated time after submission; check configured latency and delivery state. |
 | `SCHEDULER_FAILED` | Inspect `/stats.scheduler` and its immutable dead letter. End the run, fix the cause, and start a new one. |
 | `METRICS_FLUSH_FAILED` while ending | Restore the sink and retry end. The open run remains `ACTIVE` or `RUN_FAILED`. |
@@ -133,4 +152,4 @@ The process-local FIX delivery queue, its per-session ordering, and latency trac
 
 The process-lifetime, stable-session-scoped `ClOrdID` namespace also survives logout/relogon and simulation reset. Reuse requires process restart, not just a new run. Run-local book state, public ID counters, market-data sequence, and RNG state reset on successful start. Existing WebSockets close and must reconnect.
 
-Sources: [lifecycle and clock documentation](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/README.md#9-simulation-session-control), [API models and routes](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/src/mockx/api.py), [lifecycle implementation](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/src/mockx/lifecycle.py). See also [Metrics and Persistence](https://github.com/lehajamb/mockx/wiki/Metrics-and-Persistence) and [Matching Engine and Scheduler](https://github.com/lehajamb/mockx/wiki/Matching-Engine-and-Scheduler).
+Sources: [lifecycle and clock documentation](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/README.md#9-simulation-session-control), [API models and routes](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/src/mockx/api.py), [lifecycle implementation](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/src/mockx/lifecycle.py). See also [Metrics and Persistence](https://github.com/lehajamb/mockx/wiki/Metrics-and-Persistence) and [Matching Engine and Scheduler](https://github.com/lehajamb/mockx/wiki/Matching-Engine-and-Scheduler).

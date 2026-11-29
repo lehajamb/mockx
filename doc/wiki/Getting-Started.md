@@ -11,7 +11,7 @@ Clone the repository and select the version documented by this wiki:
 ```text
 git clone https://github.com/lehajamb/mockx.git
 cd mockx
-git checkout 556e28b533171ceee63864e396faedfb2ef7aa8e
+git checkout b0d8987db1022686b7114b92bdd226ff17e239e5
 python -m venv .venv
 ```
 
@@ -75,6 +75,8 @@ Invoke-RestMethod http://127.0.0.1:8001/readyz
 Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8001/api/v1/session/start -ContentType 'application/json' -Body '{"run_id":"quickstart"}'
 ```
 
+This quickstart omits `initial_orders`, so the book starts empty and the response contains `seed_orders: []`. See [CoinAPI Replay](https://github.com/lehajamb/mockx/wiki/CoinAPI-Replay) for native initial seeding followed by FIX increments.
+
 A simulation session is separate from a FIX connection. FIX logon alone does not start a run. A second start while the run is active returns `409 SESSION_ALREADY_ACTIVE`.
 
 ## 3. Submit FIX orders
@@ -132,4 +134,4 @@ Session end returns final run statistics. The process stays up; start another na
 
 Read [FIX Trading](https://github.com/lehajamb/mockx/wiki/FIX-Trading) for cancellation and replacement, [Sessions and Simulated Time](https://github.com/lehajamb/mockx/wiki/Sessions-and-Simulated-Time) for lifecycle and clock rules, and [Configuration](https://github.com/lehajamb/mockx/wiki/Configuration) for instruments, participants, and latency. For fills between different participants, run the [live demo](https://github.com/lehajamb/mockx/wiki/Docker-and-Live-Demo).
 
-Sources: [README quick start](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/README.md#5-local-quick-start), [local configuration](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/configs/mockx-local.yml), [bounded FIX client](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/examples/submit_orders.py), [requirements](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/requirements.txt).
+Sources: [README quick start](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/README.md#5-local-quick-start), [local configuration](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/configs/mockx-local.yml), [bounded FIX client](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/examples/submit_orders.py), [requirements](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/requirements.txt).

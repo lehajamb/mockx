@@ -71,7 +71,7 @@ curl -f -X POST http://127.0.0.1:8001/api/v1/session/start \
 Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8001/api/v1/session/start -ContentType 'application/json' -Body '{"run_id":"cpp-feed-demo"}'
 ```
 
-A fresh local session has an empty book. Submit liquidity through FIX and advance time in external mode to obtain later updates and scheduled heartbeats.
+The unseeded request above starts an empty book. Submit liquidity through FIX and advance time in external mode to obtain later updates and scheduled heartbeats. Alternatively, session start can install validated `initial_orders`: the initial ITCH Add events and GLIMPSE snapshot expose that resting liquidity without synthetic FIX NEW acknowledgments. See [Sessions and Simulated Time](https://github.com/lehajamb/mockx/wiki/Sessions-and-Simulated-Time) for the seed contract.
 
 ## Connect
 
@@ -122,6 +122,12 @@ The UDP receiver writes directly into reserved fixed ring slots. A book thread v
 
 Ring saturation, truncated packets, malformed input, and forward sequence gaps invalidate continuity and trigger a new GLIMPSE cut. The client does not knowingly continue with a stale book and does not implement Mold retransmission requests.
 
+## Use with captured replay
+
+[CoinAPI Replay](https://github.com/lehajamb/mockx/wiki/CoinAPI-Replay) can launch this same executable through `--native-client`. Its helper joins after initial seeding, deliberately loses one later packet, requires GLIMPSE recovery, compares final top-ten depth in exact ticks/lots, and checks clean end-of-session. The replay instrument uses a `0.00000001` BTC lot, so quantity interpretation must follow that configuration rather than the `0.001` illustration above.
+
+The native client remains an experimental-feed consumer. Successful local recovery is not production-exchange compatibility or a physical appliance latency qualification. [SORX Appliance](https://github.com/lehajamb/mockx/wiki/SORX-Appliance) describes the separate hardware design and its open release gates.
+
 ## Supported updates and replacements
 
 The client applies book-changing `A`, `E`, `C`, `D`, and `X`, and consumes `R`, `H`, `S`, and GLIMPSE-only `G`. Unsupported message types are hard errors; silently skipping a future book-changing type would invalidate the display.
@@ -136,4 +142,4 @@ Native FIX replacement can retain an order's FIX `OrderID` while changing its di
 
 The client rejects reductions referencing unknown orders, zero reductions, and reductions exceeding leaves. GLIMPSE carries current displayed references, allowing recovery to reconstruct the same FIFO book.
 
-Sources: [native client guide](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/examples/cpp_market_feed/README.md), [build configuration](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/examples/cpp_market_feed/CMakeLists.txt), [CLI implementation](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/examples/cpp_market_feed/src/app.cpp). See [ITCH and GLIMPSE](https://github.com/lehajamb/mockx/wiki/ITCH-and-GLIMPSE) for server contracts and limits.
+Sources: [native client guide](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/examples/cpp_market_feed/README.md), [build configuration](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/examples/cpp_market_feed/CMakeLists.txt), [CLI implementation](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/examples/cpp_market_feed/src/app.cpp). See [ITCH and GLIMPSE](https://github.com/lehajamb/mockx/wiki/ITCH-and-GLIMPSE) for server contracts and limits.

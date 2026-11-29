@@ -4,6 +4,12 @@
 
 It is a focused simulator client: it does not model fees, predict latency, seek hidden liquidity, replace orders, or chase an unfilled IOC remainder.
 
+## Relationship to replay and hardware
+
+This is a runnable one-parent software example. The [SORX Appliance](https://github.com/lehajamb/mockx/wiki/SORX-Appliance) describes an intended module/carrier hardware platform, with separate routing, provenance, and release checks. Its persistent appliance service, multi-venue integration lab, and QEMU profile remain deferred; this example does not implement or qualify them.
+
+[CoinAPI Replay](https://github.com/lehajamb/mockx/wiki/CoinAPI-Replay) is another independent client workflow: one capture seeds one exchange and sends historical increments through real FIX. It provides a separate `strategy.cfg`, rather than automatically adapting this two-venue SOR demonstration.
+
 ## Build prerequisites
 
 Use CMake 3.20 or newer, a C++20 compiler, and an installed QuickFIX C++ library. The Python `quickfix` package alone does not satisfy the native C++ prerequisite. CMake searches the active vcpkg toolchain, pkg-config, normal install prefixes, and `QUICKFIX_ROOT`; it does not download QuickFIX source during configuration.
@@ -56,7 +62,7 @@ docker compose -f examples/cpp_sor/docker-compose.yml logs seed-books
 | MoldUDP64 | `239.192.10.1:18100` | `239.192.10.2:18200` |
 | GLIMPSE | `localhost:18101` | `localhost:18201` |
 
-The fixtures use realtime clocks with a one-millisecond interval. Do not issue manual time advancement against them. The relay setup targets Docker Desktop's `host.docker.internal`; ensure it resolves appropriately when adapting the stack to another Docker host.
+The fixtures use realtime clocks at the default rate `1.0` and a one-millisecond wake interval. The target follows elapsed monotonic time; the interval is not a fixed simulated-time increment per wake. Do not issue manual time advancement against them. The relay setup targets Docker Desktop's `host.docker.internal`; ensure it resolves appropriately when adapting the stack to another Docker host.
 
 The seeder uses HTTP for readiness, lifecycle, and verification, and FIX for all passive orders. `SEED_A` and `SEED_B` map to participants `passive-a` and `passive-b`; SOR sessions map to `sor-demo`. These different owners allow fills without bypassing self-trade prevention.
 
@@ -154,4 +160,4 @@ Stop this example's containers and network:
 docker compose -f examples/cpp_sor/docker-compose.yml down
 ```
 
-Sources: [SOR guide](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/examples/cpp_sor/README.md), [Compose topology](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/examples/cpp_sor/docker-compose.yml), [router/session configuration](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/examples/cpp_sor/sor.cfg), [FIX seeder](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/examples/cpp_sor/seed_books.py). See also [C++ Market Feed Client](https://github.com/lehajamb/mockx/wiki/Cpp-Market-Feed-Client) and [FIX Trading](https://github.com/lehajamb/mockx/wiki/FIX-Trading).
+Sources: [SOR guide](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/examples/cpp_sor/README.md), [Compose topology](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/examples/cpp_sor/docker-compose.yml), [router/session configuration](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/examples/cpp_sor/sor.cfg), [FIX seeder](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/examples/cpp_sor/seed_books.py). See also [C++ Market Feed Client](https://github.com/lehajamb/mockx/wiki/Cpp-Market-Feed-Client) and [FIX Trading](https://github.com/lehajamb/mockx/wiki/FIX-Trading).
