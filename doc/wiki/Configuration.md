@@ -1,6 +1,6 @@
 # Configuration
 
-MockX loads one exchange YAML file and one QuickFIX settings file. Startup validates the merged configuration before external traffic starts. Begin with the checked-in [local configuration](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/configs/mockx-local.yml), then change only the settings your scenario needs.
+MockX loads one exchange YAML file and one QuickFIX settings file. Startup validates the merged configuration before external traffic starts. Begin with the checked-in [local configuration](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/configs/mockx-local.yml), then change only the settings your scenario needs.
 
 ```bash
 python -m src.mockx.cli --config configs/mockx-local.yml --fix-config configs/mockx1.cfg
@@ -19,7 +19,7 @@ The executable, configuration paths, and examples assume the repository root is 
 | `admin_api` | Shared HTTP/WebSocket listener and administrative route switch | Host defaults to `127.0.0.1`; port 1–65535 |
 | `fix` | FIX enablement, participant ownership and delivery retry bounds | Enabled sessions need exact participant mappings |
 | `scheduler` | External or realtime advancement and event budget | `external` is the default |
-| `websocket` | Queue, send, heartbeat and browser freshness timings | Timings are seconds, not simulated milliseconds |
+| `websocket` | Snapshot publication, queue, send, heartbeat and browser freshness timings | `snapshot_interval_ms` uses wall-clock milliseconds; the other timing fields use seconds |
 | `cors_origins` | Explicit cross-origin browser callers | Unique HTTP(S) origins; wildcard forbidden; default empty |
 | `prometheus` | `/metrics` exposition | Enabled by default |
 | `questdb` | Optional buffered persistence | Omit the section or use `enabled: false` to disable |
@@ -98,11 +98,12 @@ Directional fields must be supplied together and cannot coexist with `network_ms
 | Scheduler field | Default | Range |
 |---|---:|---|
 | `mode` | `external` | `external` or `realtime` |
-| `interval_ms` | 10 | 1–60,000 |
+| `rate` | 1.0 | Finite number in `(0, 1]`; simulated elapsed time per elapsed real second |
+| `interval_ms` | 10 | Integer 1–60,000; wake frequency in milliseconds |
 | `max_advance_ms` | 86,400,000 | 1–86,400,000 |
 | `max_events_per_advance` | 100,000 | 1–1,000,000 |
 
-The default external clock advances only through administration. Realtime mode advances by `interval_ms` while the lifecycle permits it and rejects manual advancement. The event budget bounds a complete advancement, including zero-delay work spawned by handlers. See [Sessions and Simulated Time](https://github.com/lehajamb/mockx/wiki/Sessions-and-Simulated-Time).
+The default external clock advances only through administration. Realtime mode derives its target from monotonic elapsed time multiplied by `rate`; for example, `rate: 0.5` targets one simulated second per two real seconds. `interval_ms` controls when the task wakes, not how much time has elapsed. Catch-up steps advance at most 100 simulated milliseconds and yield between steps. Realtime mode rejects manual advancement. The event budget bounds each complete advancement, including zero-delay work spawned by handlers. See [Sessions and Simulated Time](https://github.com/lehajamb/mockx/wiki/Sessions-and-Simulated-Time).
 
 ## FIX identities and retries
 
@@ -124,6 +125,7 @@ Multiple sessions may share a participant, but orders from them still trigger ma
 
 | Field | Default | Meaning |
 |---|---:|---|
+| `snapshot_interval_ms` | 0 | Strict integer 0–60,000; zero publishes immediately, nonzero coalesces trade-free depth before formatting |
 | `heartbeat_interval_seconds` | 10 | Connection heartbeat cadence |
 | `outbound_queue_capacity` | 8 | Pending frames, excluding the current send |
 | `send_timeout_seconds` | 5 | Maximum duration of a network send |
@@ -134,7 +136,7 @@ Multiple sessions may share a participant, but orders from them still trigger ma
 | `reconnect_max_seconds` | 30 | Maximum reconnect delay |
 | `staleness_check_seconds` | 1 | Browser freshness check cadence |
 
-All timing values must be finite and in `(0, 86400]`; heartbeat and market-data staleness must exceed heartbeat cadence. Queue capacity is 1–100,000, and maximum reconnect delay must be at least the initial delay. See [WebSocket Market Data](https://github.com/lehajamb/mockx/wiki/WebSocket-Market-Data) for conflation and sequence semantics.
+The seconds-valued timing fields must be finite and in `(0, 86400]`; heartbeat and market-data staleness must exceed heartbeat cadence. Queue capacity is 1–100,000, and maximum reconnect delay must be at least the initial delay. See [WebSocket Market Data](https://github.com/lehajamb/mockx/wiki/WebSocket-Market-Data) for both publication coalescing and outbound queue conflation. Trade-bearing snapshots bypass the publication timer, but outbound queues can still conflate them.
 
 ## Persistence and environment overrides
 
@@ -159,6 +161,6 @@ For feed configuration, use the complete [ITCH and GLIMPSE](https://github.com/l
 
 ## Source references
 
-- [Configuration models, bounds and environment merge](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/src/mockx/configuration.py)
-- [Published README configuration reference](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/README.md#12-configuration)
-- [Validation regression coverage](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/tests/test_pr8_validation.py)
+- [Configuration models, bounds and environment merge](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/src/mockx/configuration.py)
+- [Published README configuration reference](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/README.md#12-configuration)
+- [Validation regression coverage](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/tests/test_pr8_validation.py)

@@ -1,6 +1,6 @@
 # WebSocket Market Data
 
-Subscribe to `ws://127.0.0.1:8001/ws/BTC-USDT` to receive immutable, complete book snapshots and fills from each published matching action. The endpoint shares the API listener. For a ready-made viewer, open `http://127.0.0.1:8001/ui/BTC-USDT` after starting the exchange.
+Subscribe to `ws://127.0.0.1:8001/ws/BTC-USDT` to receive immutable, complete book snapshots with fills associated with published matching actions. The endpoint shares the API listener. For a ready-made viewer, open `http://127.0.0.1:8001/ui/BTC-USDT` after starting the exchange.
 
 ## Message types
 
@@ -65,11 +65,35 @@ Numeric instrument values are exact decimal strings. Timestamps are simulated UT
 
 ## Sequence and reset semantics
 
-Sequence is global across the exchange's symbols. It starts at 0, increments once per published book snapshot, and resets to 0 when a new simulation session resets the engine. Session start closes existing sockets; reconnect to obtain the new initial snapshot. Sequence is not durable across process restarts.
+Sequence is global across the exchange's symbols. The engine sequence starts at 0, increments once per committed book snapshot, and resets when a new simulation session resets the engine. Optional WebSocket coalescing does not renumber those snapshots. Session start closes existing sockets; reconnect to obtain the new initial snapshot. Sequence is not durable across process restarts.
 
-A gap on one symbol can result from updates on other symbols or deliberate conflation of unsent snapshots. A gap alone cannot establish that the displayed book is corrupt: each snapshot is complete. The stream does not promise delivery of every intermediate snapshot or every trade to a slow consumer. Use FIX execution reports for an order owner's execution history, and choose an appropriate audit/persistence path for other historical needs.
+A gap on one symbol can result from updates on other symbols, optional publication coalescing, or deliberate conflation of unsent snapshots. A gap alone cannot establish that the displayed book is corrupt: each snapshot is complete. The stream does not promise delivery of every intermediate snapshot or every trade to a slow consumer. Use FIX execution reports for an order owner's execution history, and choose an appropriate audit/persistence path for other historical needs.
 
 Treat a reconnect's first message as a new baseline. Do not compare its sequence to a previous run's sequence without understanding the reset boundary. There is no resume token or guaranteed replay API.
+
+## Optional snapshot publication interval
+
+```yaml
+websocket:
+  snapshot_interval_ms: 50
+```
+
+`snapshot_interval_ms` is a strict integer from 0 to 60,000, in real elapsed milliseconds. Its default, `0`, preserves immediate publication. At a nonzero interval, the publisher retains only the latest immutable **trade-free** snapshot per symbol before decimal formatting and WebSocket serialization. This reduces repeated depth-formatting work during bursts; it does not slow matching or the simulated clock.
+
+A snapshot containing trades bypasses the timer immediately and supersedes older pending trade-free depth for that symbol. Its trade array still belongs to that command alone. Metrics, FIX execution reports and ITCH publication retain their own cadence.
+
+```mermaid
+flowchart LR
+    Commit[Committed immutable snapshot] --> Trades{Contains trades?}
+    Trades -->|No, interval enabled| Latest[Keep latest depth per symbol]
+    Latest --> Timer[Timer or final flush]
+    Trades -->|Yes, or interval disabled| Format[Format and publish]
+    Timer --> Format
+    Format --> Queue[Per-connection outbound queue]
+    Queue --> Client[WebSocket client]
+```
+
+Session end/reset wakes and drains pending publication so the final depth is flushed through the generation fences. Old-generation work cannot be delivered into the next run. This is publication flushing, not an acknowledgment that every client received every frame: the outbound queue below can still conflate snapshots, including trade-bearing snapshots. Use [CoinAPI Replay](https://github.com/lehajamb/mockx/wiki/CoinAPI-Replay) for an example that verifies final WebSocket/REST agreement.
 
 ## Delivery under congestion
 
@@ -100,8 +124,10 @@ Reconnect uses bounded exponential backoff with one timer. Server YAML supplies 
 
 ## Source references
 
-- [API message models and subscription lifecycle](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/src/mockx/api.py)
-- [Queue and sender implementation](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/src/mockx/websocket_delivery.py)
-- [Market-data contract tests](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/tests/test_websocket_market_data.py)
-- [Delivery isolation tests](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/tests/test_websocket_delivery.py)
-- [Browser viewer](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/templates/book.html)
+- [API message models and subscription lifecycle](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/src/mockx/api.py)
+- [Snapshot publisher and lifecycle draining](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/src/mockx/main.py)
+- [Publication interval and final-flush regressions](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/tests/test_replay_websocket_performance.py)
+- [Queue and sender implementation](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/src/mockx/websocket_delivery.py)
+- [Market-data contract tests](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/tests/test_websocket_market_data.py)
+- [Delivery isolation tests](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/tests/test_websocket_delivery.py)
+- [Browser viewer](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/templates/book.html)

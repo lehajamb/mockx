@@ -23,6 +23,20 @@ For an incoming BUY, matching takes the lowest ask first; for SELL, the highest 
 
 Each fill produces one passive execution report followed by one aggressor report at the same simulated timestamp. Reports are frozen snapshots, so later fills cannot alter previously queued cumulative quantities or status. A large incoming order can therefore produce multiple distinct trade reports rather than one report aggregating every fill.
 
+## Indexed book and cached projections
+
+Each price level keeps an indexed FIFO queue of orders. The book also indexes orders and `(side, price)` levels, so cancellation and replacement can resolve membership without scanning every resting order. Exact aggregate changes and active/resting counts are maintained as mutations occur; operational gauges need not rescan historical orders.
+
+Immutable level projections are cached, and unchanged side snapshots can be reused. Mutating a level updates the affected projection and invalidates that side's cached tuple. A previously emitted snapshot still refers to its original immutable values; caching does not expose live mutable orders to REST, WebSocket or persistence consumers.
+
+Every command checks changed membership, affected aggregates and best-price boundaries. The independent exhaustive invariant audit remains available for initialization and regression/property tests. The correctness requirements below still hold after each command; the implementation does not perform an exhaustive full-book audit on every command.
+
+## Initial resting liquidity
+
+Session start can validate and install an entire `initial_orders` batch before live trading. Seeds are resting GTC LIMIT orders with exact units, configured participant ownership and reserved FIX IDs. The batch must be uncrossed and pass the full initial-book audit. It receives generation-qualified public order IDs, creates native displayed Add events and appears in initial snapshots, without going through the staged new-order path or drawing a simulated rejection.
+
+No synthetic NEW report, trade or historical inbound latency is created. Later FIX cancels, replacements and fills operate on the same orders normally. See [REST API](https://github.com/lehajamb/mockx/wiki/REST-API#seed-an-initial-book).
+
 ## Self-trade prevention
 
 When the first eligible passive order has the same participant as the aggressor, MockX cancels both complete remainders and stops that aggressor's matching loop. It creates no trade ID or volume for the prevented cross. Any earlier fills against other participants remain in cumulative quantity and average price. Passive cancellation is reported first.
@@ -48,7 +62,7 @@ The original exchange `OrderID`, ownership, submission time, cumulative fills, a
 
 The engine buffers protocol-neutral displayed-order events during a command and publishes them in mutation order after its invariant check. ITCH is derived from those authoritative mutations, not reconstructed from execution reports.
 
-- `DisplayedOrderAdded`: a GTC limit remainder actually enters the book.
+- `DisplayedOrderAdded`: a GTC limit remainder enters the book, or validated initial liquidity is published at session start.
 - `DisplayedOrderExecuted`: one fill of a displayed passive order.
 - `DisplayedOrderDeleted`: displayed leaves leave without execution, including a resting cancel, STP removal, or priority-losing replacement.
 - `DisplayedOrderReduced`: a quantity reduction preserves FIFO and its reference.
@@ -60,13 +74,10 @@ A never-resting aggressor produces no add/delete pair. A no-op replacement produ
 QuickFIX callbacks parse immutable normalized commands and hand them to the central ingress sequencer. A captured batch is sorted by:
 
 ```text
-(simulated receive timestamp,
- complete stable QuickFIX SessionID.toString(),
- FIX MsgSeqNum,
- run-local ingress sequence)
+(simulated receive timestamp, run-local ingress acceptance sequence)
 ```
 
-The ingress sequence is the final tie-break and resets at a successful simulation start. It is not the sole arrival-order criterion.
+For equal simulated receive timestamps, commands follow gateway acceptance order. Session-name sorting and FIX message numbers do not determine cross-session priority. QuickFIX still handles each session's protocol sequence. Acceptance sequences reset at successful simulation start; batched callback handoff yields while preserving this ordering and generation isolation. Live socket timing can differ between runs even though ordering for captured input is deterministic.
 
 Once receive events enter the scheduler, the heap orders events by simulated timestamp and monotonically increasing scheduler sequence. Equal-time scheduled events retain insertion order, including events added by a handler. Commands already queued at that timestamp keep priority over later insertions.
 
@@ -91,6 +102,12 @@ In-process tests using FIX callbacks should await `exchange.fix_app.wait_for_ing
 
 An unhandled handler exception or missing handler moves the event into one immutable dead-letter record and changes the scheduler to `FAILED`. Later events remain queued, but new scheduling and clock movement are rejected. The run may contain partial mutations; it is not rolled back. Inspect `/stats.scheduler.dead_letter`, end the run, and start a new run instead of retrying the failed event.
 
+## Realtime pacing
+
+External mode advances only to explicit administrative targets. Realtime mode derives its target from a monotonic clock anchor and `scheduler.rate`, a finite value in `(0, 1]`. `interval_ms` controls wake frequency. Each catch-up step advances at most 100 simulated milliseconds before yielding; it does not blindly add one wake interval when the host runs late. Generation changes reset the anchor, and each step uses the ingress barrier and lifecycle lock.
+
+`/stats.scheduler.realtime_lag_ms` reports the remaining simulated-time gap to that target, alongside `current_time`, `mode` and `rate`. It is zero in external mode and is distinct from message-processing duration or network latency. See [Sessions and Simulated Time](https://github.com/lehajamb/mockx/wiki/Sessions-and-Simulated-Time#realtime-mode).
+
 ## Reliable FIX delivery
 
 Execution reports and cancel rejects enter a process-lifetime queue once at creation. Per stable session, only the oldest undelivered record may be submitted. Records retain their original IDs, run generation, immutable payload, due time, attempts, and state:
@@ -99,7 +116,9 @@ Execution reports and cancel rejects enter a process-lifetime queue once at crea
 
 Disconnected transports retain due work. Transport errors and `sendToTarget(...) == False` use bounded retry cycles. Logon installs the current transport and starts an immediate bounded cycle; logout removes only the transport. Due commands carry versions so obsolete retries cannot override a newer deadline or revive an exhausted cycle.
 
-A deterministic serialization failure permanently blocks that session's FIFO head; another session still progresses. Delivered payload retention is bounded, with tombstones protecting deduplication while relevant work can remain. Nonterminal and blocking records are not pruned.
+A deterministic serialization failure permanently blocks that session's FIFO head; another session still progresses. Delivered payload retention is bounded, with tombstones protecting deduplication while relevant work can remain. Nonterminal and blocking records are not pruned. Queue bookkeeping avoids rescanning terminal history on normal enqueue/delivery operations; bounded delivered retention does not bound unresolved backlog or the process-lifetime duplicate-ID namespace.
+
+Bounded private templates cache constant FIX fields, then copy into independent messages for each immutable report. This reduces construction work without changing the wire contract or sharing mutable report fields.
 
 A successful local QuickFIX submission ends MockX application retries. QuickFIX owns protocol sequencing, resend, and message-store behavior; ambiguous transport outcomes can still produce client-visible duplicates. The application queue does not survive a process or host restart.
 
@@ -119,5 +138,5 @@ These are requirements for changes, not assertions to relax when a regression te
 
 ## Sources
 
-- Pinned [matching engine](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/src/mockx/engine.py), [models and order book](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/src/mockx/models.py), [scheduler](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/src/mockx/latency.py), and [delivery queue](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/src/mockx/delivery.py).
+- Pinned [matching engine](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/src/mockx/engine.py), [models and order book](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/src/mockx/models.py), [scheduler](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/src/mockx/latency.py), and [delivery queue](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/src/mockx/delivery.py).
 - Interactive [matching engine](https://lehajamb.github.io/mockx/mockx-engine.html) and [scheduler, timing, and delivery](https://lehajamb.github.io/mockx/mockx-scheduler.html) guides.

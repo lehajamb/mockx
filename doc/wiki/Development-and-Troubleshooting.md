@@ -21,6 +21,8 @@ python -m pytest -q tests/test_readme_examples.py tests/test_time_control_api.py
 python -m pytest -q tests/test_order_book_invariants.py tests/test_execution_reports.py tests/test_scheduler_failures.py
 python -m pytest -q tests/test_replace_core.py tests/test_replace_fix.py tests/test_replace_properties.py
 python -m pytest -q tests/test_persistence_run_failure.py tests/test_persistence_retry_backoff.py
+python -m pytest -q tests/test_replay_session_api.py tests/test_initial_book_packetization.py tests/test_fix_ingress_pipeline.py tests/test_fix_ingress_batching.py
+python -m pytest -q tests/test_replay_websocket_performance.py tests/test_replay_metrics_performance.py tests/test_coinapi_integration.py
 ```
 
 Then run the full validation prescribed by the README:
@@ -45,6 +47,23 @@ ctest --test-dir examples/cpp_market_feed/build -C Release --output-on-failure
 
 The SOR additionally requires installed QuickFIX C++. Its configuration never downloads that dependency automatically. Follow [C++ Market Feed Client](https://github.com/lehajamb/mockx/wiki/Cpp-Market-Feed-Client) and [C++ Smart Order Router](https://github.com/lehajamb/mockx/wiki/Cpp-Smart-Order-Router) for platform-specific builds and live-test flags.
 
+## Replay and hardware checks
+
+[CoinAPI Replay](https://github.com/lehajamb/mockx/wiki/CoinAPI-Replay) separates functional regressions from manual performance qualification. Run the source/tracker/controller/runner tests and real-socket integration; the native portions require a built feed client, while performance checks additionally need a local capture. The archived full-hour run completed, but original scheduler-lag targets remain unmet. Do not turn those historical observations into a current test result.
+
+The scripts `examples/cpp_market_feed/tests/live_smoke.py` and `examples/cpp_sor/tests/live_smoke.py` are real integration tests enabled through their CMake live-test options, despite their filenames. A Python-only suite does not execute those native workflows.
+
+For hardware, begin with read-only host status/provenance checks:
+
+```powershell
+python examples/sorx_appliance/tools/validate_bootstrap.py
+python examples/sorx_appliance/tools/routing_status.py
+python examples/sorx_appliance/tools/routing_status.py --inputs
+python -m pytest -q examples/sorx_appliance/tools/test_routing_status.py
+```
+
+Follow [SORX Toolchain and Provenance](https://github.com/lehajamb/mockx/wiki/SORX-Toolchain-and-Provenance) for the pinned Docker/KiCad/CadQuery test environments. [SORX Routing and Repair](https://github.com/lehajamb/mockx/wiki/SORX-Routing-and-Repair) explains isolated candidates; [SORX Verification and Release](https://github.com/lehajamb/mockx/wiki/SORX-Verification-and-Release) separates report generation, development exports, release evidence, and physical acceptance. Do not regenerate manufacturing evidence or close gates as part of a documentation-only refresh.
+
 ## Change discipline
 
 Add a failing regression test before fixing a reported defect. Keep book, order-state, immutable-report, scheduler-ordering, and persistence-identity invariants intact. Run targeted tests and the full suite after changing behavior.
@@ -65,6 +84,9 @@ Read `/readyz` and `/stats` together. `/healthz` can succeed while traffic readi
 | Lifecycle is `RUN_FAILED` | `/stats.run_failure` and run persistence outcomes | Restore the sink, end the failed run, then rerun input in a fresh session |
 | Session end returns `METRICS_FLUSH_FAILED` | Buffered/unflushed records and sink health | Restore QuestDB and retry end; retained records and the open run are preserved |
 | Start returns `RUN_REQUIRES_END` | Current failed-run identifiers | End the failed run before starting another |
+| Start returns `INVALID_INITIAL_BOOK` | Seed ownership, exact grids, duplicate identities, and crossing | Correct the full batch; validation occurs before destructive reset |
+| End returns `RUN_GENERATION_MISMATCH` | Supplied expected generation and currently active run | Leave the newer run intact; do not remove the guard just to force cleanup |
+| Realtime lag rises | `/stats.scheduler.realtime_lag_ms`, `rate`, host load and handler work | Distinguish simulated lag from wake frequency and elapsed processing measurements |
 
 When a request was canceled or timed out during start/end, inspect state before retrying. Once a lifecycle transition is accepted, it completes under its owned task despite caller cancellation. An apparent timeout can therefore leave a successfully started or ended session.
 
@@ -91,10 +113,10 @@ WebSocket has no guaranteed replay across disconnect or process restart. GLIMPSE
 
 Canonical Markdown lives in `doc/wiki`. Keep commands, wire examples, and configuration descriptions aligned with the source revision documented in the footer. When the source revision changes, review affected pages against implementation and contract tests; do not import pending local behavior into a wiki that still claims to describe published `main`.
 
-Submit source updates through a documentation-only PR, validate navigation/anchors/code fences and relevant examples, then publish the identical Markdown files to the separate GitHub wiki Git repository. Publication steps and initialization/access recovery are maintained in `doc/wiki-maintenance.md`. Preserve unrelated wiki pages and use normal Git history rather than force-pushing.
+Submit source updates through a documentation-only PR, validate navigation/anchors/code fences and relevant examples, then publish the identical Markdown files to the separate GitHub wiki Git repository. The current manual update and publication workflow is maintained in `doc/wiki-maintenance.md`. Preserve unrelated wiki pages and use normal Git history rather than force-pushing.
 
 The repository's interactive HTML documentation remains available through GitHub Pages. Its deployment is separate from the wiki, so updating one destination does not automatically publish the other.
 
 ## Sources
 
-Pinned [repository instructions](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/AGENTS.md), [README troubleshooting](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/README.md#15-troubleshooting), [executable documentation tests](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/tests/test_readme_examples.py), and [lifecycle cancellation tests](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/tests/test_lifecycle_cancellation.py).
+Pinned [repository instructions](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/AGENTS.md), [README troubleshooting](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/README.md#15-troubleshooting), [executable documentation tests](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/tests/test_readme_examples.py), and [lifecycle cancellation tests](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/tests/test_lifecycle_cancellation.py).

@@ -19,7 +19,7 @@ A failed readiness response still contains useful JSON; inspect its body when `c
 |---|---|
 | `/stats` business fields | `scope="current_run"`; orders, trades, cancellations, replacements, reports, book, and latency reset after successful end |
 | `/stats.process_lifetime` | Cumulative business counters and duration aggregates |
-| `/stats.scheduler` | Current scheduler state, queue depth, event budget, and dead-letter diagnostics |
+| `/stats.scheduler` | Current time, clock mode/rate, realtime lag, queue depth, event budget and dead-letter diagnostics |
 | `/stats.fix_delivery`, `.websocket`, `.itch`, `.glimpse` | Operational gauges/counters with their own scope labels |
 | `/stats.persistence` | Buffer/sink health, lifetime outcomes, and current-run integrity |
 | Session end `final_stats` | Snapshot of the ended run, without lifetime FIX/WebSocket/persistence totals |
@@ -29,22 +29,32 @@ Prometheus counters do not reset when a simulation ends. Each application instan
 
 ## Timing and delivery measurements
 
-Configured new-order, cancel, and replacement stage delays use simulated time and milliseconds. CPU work uses a real monotonic clock and microseconds. Do not compare their values as if they described the same clock.
+Configured new-order, cancel, and replacement stage delays use simulated time and milliseconds. Processing durations use a real monotonic clock and microseconds. These are elapsed durations around work boundaries, including time when the thread is descheduled or waiting for the GIL; they are not CPU usage or network wire latency. Do not compare them as if they described the same clock.
 
 | Measurement family | Examples |
 |---|---|
 | Simulated cancel latency | `mockx_sim_cancel_inbound_latency_ms`, `mockx_sim_cancel_engine_latency_ms`, `mockx_sim_cancel_outbound_latency_ms`, `mockx_sim_cancel_end_to_end_latency_ms` |
 | Simulated replacement latency | Corresponding `mockx_sim_replace_*_latency_ms` histograms |
-| CPU duration | `mockx_match_loop_duration_us`, `mockx_book_commit_duration_us`, `mockx_engine_command_duration_us`, `mockx_report_creation_duration_us`, `mockx_serialization_duration_us` |
+| Elapsed processing duration | `mockx_match_loop_duration_us`, `mockx_book_commit_duration_us`, `mockx_engine_command_duration_us`, `mockx_report_creation_duration_us`, `mockx_serialization_duration_us` |
 | Scheduler health | `mockx_scheduler_pending_events`, `mockx_scheduler_failed`, `mockx_scheduler_dead_letters_total` |
 | FIX delivery | `mockx_fix_delivery_queue_depth`, `mockx_fix_delivery_attempts_total`, `mockx_fix_delivery_retries_total`, `mockx_fix_delivery_permanent_failures_total` |
 | WebSocket delivery | `mockx_websocket_outbound_queue_depth`, `mockx_websocket_snapshots_conflated_total`, `mockx_websocket_slow_client_disconnects_total` |
 
 Logical fills, reports, and rejects are counted by their domain identities. A transport retry increments attempt metrics without creating another logical trade or report. Pending terminal delivery retains its latency trace; successful retry records completion once. A replacement request is not another submitted/accepted order, and quantity clamping does not create trade volume.
 
+The diagnostic `LatencyTracker.measurements` deque retains the latest 10,000 measurement objects. Full-run aggregates, histograms and enabled persistence still receive measurements; truncating that diagnostic tail does not truncate those outputs. This bound does not make all exchange memory bounded: unresolved delivery records and process-lifetime identity claims have different lifetimes.
+
+`/stats.scheduler` includes `current_time`, `mode`, `rate` and `realtime_lag_ms`. Lag measures the simulated milliseconds still needed to catch up to the monotonic elapsed-time target, not CPU utilization or wire latency. It is zero in external mode. See [Sessions and Simulated Time](https://github.com/lehajamb/mockx/wiki/Sessions-and-Simulated-Time#realtime-mode).
+
 FIX backlog can report `components.fix_delivery="degraded"` with HTTP 200 when core readiness is otherwise satisfied. Inspect the queue head: a retry-pending record can recover at logon; a permanently failed serialization record blocks its session across reconnect and run reset.
 
 The Compose stack includes neither a Prometheus server nor Grafana dashboards. An independently deployed Prometheus on its network can scrape `mockx:8000/metrics`.
+
+## Seed accounting and book observations
+
+Native session-start seeds initialize active/resting gauges and exact book totals. They do not increment submitted or accepted order counts, create synthetic NEW reports, or record historical inbound latency. Subsequent fills, cancellations and replacements are measured normally, without turning the seed into a second submitted order. The first persisted book snapshot per symbol is the initialized state: seeded when requested, otherwise empty.
+
+Book gauges use maintained active/resting indexes and cached exact projections rather than repeated historical-order scans. Optional `websocket.snapshot_interval_ms` coalescing affects only WebSocket publication; metrics still observe each committed snapshot, and FIX/ITCH retain their own publication behavior. See [WebSocket Market Data](https://github.com/lehajamb/mockx/wiki/WebSocket-Market-Data#optional-snapshot-publication-interval).
 
 ## QuestDB configuration
 
@@ -125,7 +135,7 @@ All tables are daily-partitioned WAL tables with deduplication on `(timestamp, r
 | `self_trade_prevention` | Prevented crosses and ownership audit data |
 | `latency` | Typed simulated and measured-duration samples |
 | `fix_messages` | Message counts by direction/type |
-| `book_snapshot` | Complete immutable book state per committed update, plus initial empty state per symbol |
+| `book_snapshot` | Complete immutable book state per committed update, plus initialized state per symbol (seeded or empty) |
 | `fix_connections` | Schema/helper exists; ordinary production wiring does not write rows |
 | `pending_events` | Schema/helper exists; ordinary production wiring does not write rows |
 
@@ -159,4 +169,4 @@ Historical rows remain null in added columns; identity, timestamp, and deduplica
 
 ## Sources
 
-Pinned [metrics and writer](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/src/mockx/metrics.py), [QuestDB sink and schemas](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/src/mockx/questdb_writer.py), [README metrics reference](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/README.md#10-metrics-and-observability), and [persistence failure regression tests](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/tests/test_persistence_run_failure.py).
+Pinned [metrics and writer](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/src/mockx/metrics.py), [QuestDB sink and schemas](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/src/mockx/questdb_writer.py), [README metrics reference](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/README.md#10-metrics-and-observability), [seed-accounting tests](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/tests/test_replay_session_api.py), [bounded diagnostic history tests](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/tests/test_replay_metrics_performance.py), and [persistence failure regression tests](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/tests/test_persistence_run_failure.py).

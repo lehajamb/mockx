@@ -78,13 +78,49 @@ curl -f -X POST http://127.0.0.1:8001/api/v1/session/start \
   "status": "session_started",
   "session_id": "wiki-example",
   "run_generation": 1,
-  "starting_time": "1970-01-01T00:00:00+00:00"
+  "starting_time": "1970-01-01T00:00:00+00:00",
+  "seed_orders": []
 }
 ```
 
 The actual generation is allocated by the process and need not be 1. `run_id` is the canonical request field, with length 1–128; the published implementation also accepts `session_id` as an input alias. Responses use `session_id`. Unknown request fields are rejected. Start resets the engine, scheduler, market-data sequence and random seed after flushing prior metrics; the process-lifetime FIX delivery backlog survives. Starting while already active returns `409 SESSION_ALREADY_ACTIVE`.
 
 See [Sessions and Simulated Time](https://github.com/lehajamb/mockx/wiki/Sessions-and-Simulated-Time) for lifecycle transitions and failure recovery.
+
+## Seed an initial book
+
+Supply optional `initial_orders` only when starting a new run. For the local configuration, this request installs an uncrossed two-sided book:
+
+```json
+{
+  "run_id": "wiki-seeded",
+  "initial_orders": [
+    {"symbol":"BTC-USDT","side":"BUY","price":"99.00","quantity":"0.010","session_id":"FIX.4.4:MOCKX1->CLIENT1","cl_ord_id":"seed-bid-1"},
+    {"symbol":"BTC-USDT","side":"SELL","price":"101.00","quantity":"0.020","session_id":"FIX.4.4:MOCKX1->CLIENT1","cl_ord_id":"seed-ask-1"}
+  ]
+}
+```
+
+| Seed field | Contract |
+|---|---|
+| `symbol` | Configured instrument |
+| `side` | Exactly `BUY` or `SELL` |
+| `price`, `quantity` | Positive exact decimal **strings**, on the tick/lot grids and within enabled-feed wire limits |
+| `session_id` | Complete configured acceptor-side FIX identity; determines ownership |
+| `cl_ord_id` | Valid, unused client ID for that stable FIX session |
+
+Every seed is a resting GTC LIMIT order; there are no seed type/TIF fields. The complete batch is validated for ownership, grids, duplicate and previously consumed IDs, and an uncrossed book before destructive reset. Semantic failure returns `422 INVALID_INITIAL_BOOK` without installing a partial batch or consuming its IDs. Malformed request shapes/types return `422 REQUEST_VALIDATION_ERROR`.
+
+The response always includes `seed_orders`, an empty array for an unseeded start. With the request above, its entries have this shape (public IDs and generation are illustrative):
+
+```json
+[
+  {"symbol":"BTC-USDT","session_id":"FIX.4.4:MOCKX1->CLIENT1","cl_ord_id":"seed-bid-1","order_id":"G00000001-O00000001"},
+  {"symbol":"BTC-USDT","session_id":"FIX.4.4:MOCKX1->CLIENT1","cl_ord_id":"seed-ask-1","order_id":"G00000001-O00000002"}
+]
+```
+
+Use fresh seed IDs for later runs because the FIX duplicate-ID namespace survives simulation reset. A seed can later be canceled/replaced over FIX by its owning session. It emits no fabricated NEW acknowledgment, trade or historical inbound latency. It contributes to active/resting gauges, but not submitted/accepted order counters; subsequent fills and cancellations are counted normally. Initial REST/WebSocket depth and enabled ITCH/GLIMPSE expose the same seeded state. See [CoinAPI Replay](https://github.com/lehajamb/mockx/wiki/CoinAPI-Replay) for a capture-driven walkthrough.
 
 ## Advance simulated time
 
@@ -123,6 +159,16 @@ If a handler fails, advancement stops at its execution time and returns `503 SCH
 curl -f -X POST http://127.0.0.1:8001/api/v1/session/end
 ```
 
+For automated cleanup, send the generation returned by your own start request:
+
+```bash
+curl -f -X POST http://127.0.0.1:8001/api/v1/session/end \
+  -H "Content-Type: application/json" \
+  -d '{"expected_run_generation":1}'
+```
+
+The optional guard must be a positive integer. If it differs from the current run generation, `409 RUN_GENERATION_MISMATCH` leaves that run untouched. This protects a newer run from stale cleanup. Empty-body end remains supported; the guard does not change the advance-time request shape.
+
 A successful response contains `status: "session_ended"`, `session_id`, `run_generation` and `final_stats`. Final statistics belong only to the ended run; lifetime delivery/WebSocket/persistence totals remain available through `/stats`.
 
 Ending again is idempotent:
@@ -154,8 +200,8 @@ Application errors use a structured envelope:
 | HTTP | Common codes |
 |---:|---|
 | 404 | `UNKNOWN_SYMBOL`, `METRICS_DISABLED` |
-| 409 | `SESSION_ALREADY_ACTIVE`, `SESSION_NOT_ACTIVE`, `TIME_REVERSAL`, `CLOCK_MODE_CONFLICT`, `RUN_REQUIRES_END` |
-| 422 | `REQUEST_VALIDATION_ERROR`, `ADVANCE_TOO_LARGE` |
+| 409 | `SESSION_ALREADY_ACTIVE`, `SESSION_NOT_ACTIVE`, `TIME_REVERSAL`, `CLOCK_MODE_CONFLICT`, `RUN_REQUIRES_END`, `RUN_GENERATION_MISMATCH` |
+| 422 | `REQUEST_VALIDATION_ERROR`, `ADVANCE_TOO_LARGE`, `INVALID_INITIAL_BOOK` |
 | 503 | `ADMIN_UNAVAILABLE`, `LIFECYCLE_TRANSITION_IN_PROGRESS`, `LIFECYCLE_FAILED`, `SESSION_START_FAILED`, `SESSION_END_FAILED`, `METRICS_FLUSH_FAILED`, `METRICS_INCOMPLETE`, `SCHEDULER_FAILED` |
 
 Validation errors contain a field-sorted message inside `detail`; they do not expose FastAPI's default list-shaped validation body. Readiness has its own typed response rather than the generic error envelope. Compare `core_ready`, `traffic_ready`, `persistence_required` and `components`: liveness alone does not establish traffic readiness. An optional feed failure can produce HTTP 200 with degraded status when the core and required persistence remain healthy.
@@ -164,7 +210,8 @@ During `STARTING`/`ENDING`, simulation-state reads such as book, symbols, stats 
 
 ## Source references
 
-- [Routes, request models and response models](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/src/mockx/api.py)
-- [Time-control contract tests](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/tests/test_time_control_api.py)
-- [Session API tests](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/tests/test_api_lifecycle.py)
-- [Readiness tests](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/tests/test_readiness.py)
+- [Routes, request models and response models](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/src/mockx/api.py)
+- [Time-control contract tests](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/tests/test_time_control_api.py)
+- [Session API tests](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/tests/test_api_lifecycle.py)
+- [Seeded start and generation-guard tests](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/tests/test_replay_session_api.py)
+- [Readiness tests](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/tests/test_readiness.py)

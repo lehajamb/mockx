@@ -32,6 +32,12 @@ Quantity must be finite, positive and exactly divisible by the configured lot si
 
 New-order (`35=D`) and replacement (`35=G`) normalization failures use code-prefixed rejection text, such as `OFF_LOT_QUANTITY`, `OFF_TICK_PRICE`, `PRICE_NOT_ALLOWED` and `NUMBER_OUT_OF_RANGE`. This is not a universal format for `Text (58)`: ordinary cancel/replacement domain rejects use descriptive text (for example, a stale `OrigClOrdID` explanation), and cancel body parse errors carry the parsing exception text. NaN and infinity are never copied into accepted orders or public numeric payloads. Lifecycle-gated requests do not reserve their client IDs.
 
+## Orders seeded at session start
+
+The optional REST `initial_orders` batch installs resting GTC limit liquidity before live ingress opens. Its `session_id` must be a configured acceptor-side FIX identity, such as `FIX.4.4:MOCKX1->CLIENT1`; its participant owner comes from the same mapping as live FIX orders. A successful response maps each seed's `cl_ord_id` to a public `order_id` in `seed_orders`.
+
+Seed IDs are reserved in the same process-lifetime session namespace. The owning client may subsequently cancel or replace them using ordinary FIX requests and fresh `ClOrdID` values. Seeds create no synthetic NEW acknowledgments, trades or historical inbound latency. They are initialized state, not a REST live-order entry route. See [REST API](https://github.com/lehajamb/mockx/wiki/REST-API#seed-an-initial-book) and [CoinAPI Replay](https://github.com/lehajamb/mockx/wiki/CoinAPI-Replay).
+
 ## Matching and reports
 
 MockX uses price-time priority. Each fill creates an immutable passive-side report followed by an immutable aggressor-side report at the same simulated timestamp. A sweep through several passive orders can therefore produce intermediate `PARTIAL` reports before `FILLED`.
@@ -104,10 +110,10 @@ send_replace(
 QuickFIX callbacks parse immutable command data and hand it to a central ingress sequencer. Published `main` drains acknowledged envelopes in ascending order of:
 
 ```text
-(simulated receive timestamp, complete stable SessionID, FIX MsgSeqNum, run-local ingress sequence)
+(simulated receive timestamp, run-local ingress acceptance sequence)
 ```
 
-The final ingress sequence breaks remaining ties and resets on successful simulation start. Later scheduler stages use FIFO ordering for equal timestamps. Cancellation stages are `cancel_received`, `cancel_arrived_at_exchange`, `cancel_engine_process`, and shared `fix_delivery_due`; replacements have corresponding `replace_*` stages.
+For commands received at the same simulated timestamp, gateway acceptance order wins. Session names and FIX `MsgSeqNum` do not give one session priority over another. The acceptance sequence resets on successful simulation start; QuickFIX still owns ordering inside each protocol session. Callback batching yields to the event loop while preserving acceptance order and generation fences. Later scheduler stages use FIFO ordering for equal timestamps. Cancellation stages are `cancel_received`, `cancel_arrived_at_exchange`, `cancel_engine_process`, and shared `fix_delivery_due`; replacements have corresponding `replace_*` stages.
 
 Inbound network latency and requester session delay precede engine latency. Outbound latency controls when the immutable report becomes eligible for delivery. An already queued equal-time match can execute before a later cancel. These are explicit timing rules, not a promise that a cancel wins every race. See [Matching Engine and Scheduler](https://github.com/lehajamb/mockx/wiki/Matching-Engine-and-Scheduler).
 
@@ -119,16 +125,17 @@ Inbound network latency and requester session delay precede engine latency. Outb
 | `ExecID` | `G{generation:08d}-E{counter:08d}` |
 | `TradeID` | `G{generation:08d}-T{counter:08d}` |
 
-The bundled [FIX44 dictionary](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/configs/FIX44.xml) declares optional `TradeID (1003)` as a string. Internal cancel-reject and delivery IDs are not additional FIX wire fields; a `35=9` message has no `ExecID`.
+The bundled [FIX44 dictionary](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/configs/FIX44.xml) declares optional `TradeID (1003)` as a string. Internal cancel-reject and delivery IDs are not additional FIX wire fields; a `35=9` message has no `ExecID`.
 
-Reports and cancel rejects enter a process-lifetime application queue once. Only the oldest undelivered record for a stable FIX session can be sent. Disconnected sessions keep their backlog. Transport exceptions or a false `sendToTarget` result retry using simulated time and bounded attempts; logon starts an immediate fresh bounded cycle. Serialization failures become `PERMANENTLY_FAILED` and block that session's later records without blocking other sessions.
+Reports and cancel rejects enter a process-lifetime application queue once. The serializer reuses bounded private constant-field templates but copies them into independent QuickFIX messages; earlier reports and wire fields remain unchanged. Only the oldest undelivered record for a stable FIX session can be sent. Disconnected sessions keep their backlog. Transport exceptions or a false `sendToTarget` result retry using simulated time and bounded attempts; logon starts an immediate fresh bounded cycle. Serialization failures become `PERMANENTLY_FAILED` and block that session's later records without blocking other sessions.
 
 Simulation end/reset preserves this backlog. Repeated logons and stale due events cannot resend records already marked delivered inside MockX. However, the queue is process-local and is lost on process/host failure. QuickFIX separately owns sequence numbers, stores and protocol resends. This is not end-to-end exactly-once delivery. Inspect `/stats.fix_delivery` and `/readyz`; a retained permanently failed head has no public in-place recovery and requires fixing its cause and restarting the process.
 
 ## Source references
 
-- [FIX gateway and ingress](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/src/mockx/gateway.py)
-- [Delivery queue](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/src/mockx/delivery.py)
-- [Execution report tests](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/tests/test_fix_execution_reports.py)
-- [Replacement contract tests](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/tests/test_replace_fix.py)
-- [Self-trade prevention tests](https://github.com/lehajamb/mockx/blob/556e28b533171ceee63864e396faedfb2ef7aa8e/tests/test_pr8_self_trade_prevention.py)
+- [FIX gateway and ingress](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/src/mockx/gateway.py)
+- [Ingress ordering and batching regressions](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/tests/test_fix_ingress_batching.py)
+- [Delivery queue](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/src/mockx/delivery.py)
+- [Execution report tests](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/tests/test_fix_execution_reports.py)
+- [Replacement contract tests](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/tests/test_replace_fix.py)
+- [Self-trade prevention tests](https://github.com/lehajamb/mockx/blob/b0d8987db1022686b7114b92bdd226ff17e239e5/tests/test_pr8_self_trade_prevention.py)
