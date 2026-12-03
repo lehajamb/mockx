@@ -4,6 +4,8 @@ MockX will run the same exchange from two hosts. A standalone C++20 executable w
 
 The goal is to reduce latency under testing load while preserving observable behavior. The migration covers the entire core, including components with little measurable speedup. REST routes and the browser UI stay in Python. Everything under `examples/` is outside implementation scope. Existing examples and the sibling SorX project serve as integration consumers. The Python behavior reference is pinned to [commit `c05b733`](https://github.com/lehajamb/mockx/commit/c05b733957a50da8f0bb71d05382e208abf802d0).
 
+Use the [Python contract map](contract-map.md) to find the owner, observable outputs, and reference tests for each component. The [four-fill trace](four-fill.md) gives the order inputs, all eight reports, the final book, and the command to reproduce them.
+
 ![A standalone C++ venue and a Python REST host call the same C++20 library. FIX, ITCH and GLIMPSE clients connect to native sockets in either host.](images/end-state.png)
 
 *End state.* The Python host serves REST and `/ui`. Its HTTP endpoints expose readiness, metrics, and book data. The standalone host provides local controls and a native WebSocket. “One book” means one authoritative book per instrument. The `pybind11` label illustrates one binding option. Standalone HTTP and a future REST port are review questions outside this migration. [Open the end-state illustration at full size](images/end-state.png).
@@ -58,7 +60,7 @@ sequenceDiagram
 
 For each port, record the pinned Python behavior, run the same input against C++, compare at the observable boundary, and exercise failure and recovery. Once the full applicable suite passes through the normal entry point, move ownership and delete the superseded Python implementation. The pinned revision remains available for independent comparisons.
 
-The reference corpus covers both the real capture and deliberate scenarios. The pilot’s first 10,000 capture commands contained 5,004 adds, 4,990 cancels, six IOC matches, and **zero replacements**. A separate mixed trace exercised 2,500 each of adds, reductions through replace, IOC matches, and cancels. The four-fill example belongs in the small checked-in corpus so the functional tests can verify its eight reports without access to CoinAPI data.
+The reference corpus covers both the real capture and deliberate scenarios. The pilot’s first 10,000 capture commands contained 5,004 adds, 4,990 cancels, six IOC matches, and **zero replacements**. A separate mixed trace exercised 2,500 each of adds, reductions through replace, IOC matches, and cancels. The [four-fill test](../../tests/test_migration_four_fill.py) uses synthetic orders and runs without CoinAPI data.
 
 ## Milestones and issues
 
