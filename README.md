@@ -6,6 +6,9 @@ protocol references, operations, examples, and development documentation.
 [Read the interactive documentation](https://lehajamb.github.io/mockx/)
 for the system architecture, matching engine, and scheduler.
 
+See the [illustrated C++20 migration plan](doc/cpp20-migration/README.md) for
+the target architecture, milestones, and cutover criteria.
+
 MockX is a deterministic, FIX-speaking mock exchange for strategy tests and
 simulation. It provides a price-time-priority order book, an externally
 controlled simulated clock, FIX as its only public order-entry interface,
