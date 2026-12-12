@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ symbol }} Order Book - MockX</title>
+    <style>
+        body {
+            font-family: 'Courier New', monospace;
+            background-color: #14171d;
+            color: #e4e8ee;
+            margin: 0;
+            padding: 24px;
+        }
+        .container { max-width: 920px; margin: 0 auto; }
+        h1 { text-align: center; color: #4caf78; margin-bottom: 20px; }
+        .stats {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 12px 24px;
+            margin-bottom: 24px;
+            font-size: 16px;
+        }
+        .mid-price { color: #f4c95d; font-weight: bold; }
+        .spread { color: #c58cff; }
+        .book-container {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 20px;
+        }
+        .book-side {
+            background-color: #1e232c;
+            border: 1px solid #2e3644;
+            border-radius: 8px;
+            padding: 18px;
+        }
+        .book-side h2 { text-align: center; margin: 0 0 16px; }
+        .bids h2 { color: #4caf78; }
+        .asks h2 { color: #f06464; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td {
+            padding: 8px;
+            text-align: right;
+            border-bottom: 1px solid #323b49;
+        }
+        th { background-color: #252c37; font-weight: bold; }
+        .bid-row { color: #81c995; }
+        .ask-row { color: #ff8585; }
+        .best-price { background-color: #2b3441; font-weight: bold; }
+        .connection-status {
+            position: fixed;
+            top: 18px;
+            right: 18px;
+            padding: 8px 16px;
+            border-radius: 5px;
+            font-size: 13px;
+        }
+        .connected { background-color: #2e8b57; color: white; }
+        .disconnected { background-color: #b74343; color: white; }
+        .timestamp {
+            text-align: center;
+            margin-top: 18px;
+            font-size: 13px;
+            color: #96a1ae;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>{{ symbol }} Order Book</h1>
+        <div class="stats">
+            <span class="spread">Spread: <span id="spread">-</span></span>
+            <span class="mid-price">Mid: <span id="mid-price">{{ mid_price if mid_price else '-' }}</span></span>
+            <span>Best Bid: <span id="best-bid">{{ best_bid if best_bid else '-' }}</span></span>
+            <span>Best Ask: <span id="best-ask">{{ best_ask if best_ask else '-' }}</span></span>
+        </div>
+        <div class="book-container">
+            <div class="book-side bids">
+                <h2>BIDS</h2>
+                <table>
+                    <thead>
+                        <tr><th>Price</th><th>Quantity</th><th>Orders</th></tr>
+                    </thead>
+                    <tbody id="bids-tbody">
+                        {% for bid in bids %}
+                        <tr class="bid-row {% if loop.first %}best-price{% endif %}">
+                            <td>{{ bid.price }}</td>
+                            <td>{{ bid.qty }}</td>
+                            <td>{{ bid.order_count }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div class="book-side asks">
+                <h2>ASKS</h2>
+                <table>
+                    <thead>
+                        <tr><th>Price</th><th>Quantity</th><th>Orders</th></tr>
+                    </thead>
+                    <tbody id="asks-tbody">
+                        {% for ask in asks %}
+                        <tr class="ask-row {% if loop.first %}best-price{% endif %}">
+                            <td>{{ ask.price }}</td>
+                            <td>{{ ask.qty }}</td>
+                            <td>{{ ask.order_count }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="timestamp" id="timestamp">Last Update: -</div>
+    </div>
+
+    <div class="connection-status disconnected" id="connection-status">Disconnected</div>
+
+    <script>
+        const symbol = {{ symbol | tojson }};
+        let ws = null;
+        let reconnectTimer = null;
+
+        function renderRows(tbodyId, levels, rowClass) {
+            const tbody = document.getElementById(tbodyId);
+            tbody.replaceChildren();
+            (levels || []).slice(0, 20).forEach((lvl, idx) => {
+                const tr = document.createElement('tr');
+                tr.className = `${rowClass} ${idx === 0 ? 'best-price' : ''}`;
+                const p = document.createElement('td');
+                const q = document.createElement('td');
+                const c = document.createElement('td');
+                p.textContent = lvl.price;
+                q.textContent = lvl.qty;
+                c.textContent = lvl.order_count ?? lvl.orders ?? '';
+                tr.append(p, q, c);
+                tbody.appendChild(tr);
+            });
+        }
+
+        function updateBook(data) {
+            renderRows('bids-tbody', data.bids, 'bid-row');
+            renderRows('asks-tbody', data.asks, 'ask-row');
+            const bestBid = (data.bids && data.bids.length) ? data.bids[0].price : null;
+            const bestAsk = (data.asks && data.asks.length) ? data.asks[0].price : null;
+            document.getElementById('best-bid').textContent = bestBid ?? '-';
+            document.getElementById('best-ask').textContent = bestAsk ?? '-';
+            if (bestBid !== null && bestAsk !== null) {
+                const bidNum = Number.parseFloat(bestBid);
+                const askNum = Number.parseFloat(bestAsk);
+                const decimals = Math.max(
+                    (String(bestBid).split('.')[1] || '').length,
+                    (String(bestAsk).split('.')[1] || '').length,
+                    2
+                );
+                document.getElementById('spread').textContent = (askNum - bidNum).toFixed(decimals);
+                document.getElementById('mid-price').textContent = ((askNum + bidNum) / 2).toFixed(decimals);
+            } else {
+                document.getElementById('spread').textContent = '-';
+                document.getElementById('mid-price').textContent = '-';
+            }
+            const seq = data.sequence !== undefined ? ` · Seq ${data.sequence}` : '';
+            document.getElementById('timestamp').textContent =
+                `Last Update: ${data.timestamp || new Date().toISOString()}${seq}`;
+        }
+
+        function setStatus(connected) {
+            const el = document.getElementById('connection-status');
+            el.className = `connection-status ${connected ? 'connected' : 'disconnected'}`;
+            el.textContent = connected ? 'Connected' : 'Disconnected';
+        }
+
+        function connect() {
+            const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws';
+            ws = new WebSocket(`${scheme}://${window.location.host}/ws/${encodeURIComponent(symbol)}`);
+            ws.onopen = () => {
+                setStatus(true);
+                if (reconnectTimer) {
+                    clearInterval(reconnectTimer);
+                    reconnectTimer = null;
+                }
+            };
+            ws.onmessage = (event) => {
+                const data = JSON.parse(event.data);
+                if (data.type === 'snapshot' || data.type === 'update' || data.type === 'market_data') {
+                    updateBook(data);
+                }
+            };
+            ws.onclose = () => {
+                setStatus(false);
+                if (!reconnectTimer) {
+                    reconnectTimer = setInterval(connect, 3000);
+                }
+            };
+        }
+
+        connect();
+        setInterval(async () => {
+            if (!ws || ws.readyState !== WebSocket.OPEN) {
+                try {
+                    const resp = await fetch(`/book/${encodeURIComponent(symbol)}`);
+                    if (resp.ok) updateBook(await resp.json());
+                } catch (_) {}
+            }
+        }, 2000);
+    </script>
+</body>
+</html>
