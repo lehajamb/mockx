@@ -1,0 +1,143 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 332" width="100%" role="img" aria-label="MockX 11-Module Architecture Blueprint">
+  <style>
+    svg {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface-alt: #1c2128;
+      --border: #30363d;
+      --fg: #e6edf3;
+      --muted: #8b949e;
+      --blue: #3b82f6;
+      --green: #22c55e;
+      --violet: #a855f7;
+      --amber: #f59e0b;
+    }
+    @media (prefers-color-scheme: light) {
+      svg {
+        --bg: #f8fafc;
+        --surface: #ffffff;
+        --surface-alt: #f1f5f9;
+        --border: #cbd5e1;
+        --fg: #0f172a;
+        --muted: #475569;
+        --blue: #2563eb;
+        --green: #16a34a;
+        --violet: #7c3aed;
+        --amber: #d97706;
+      }
+    }
+    .frame { fill: var(--bg); stroke: var(--border); stroke-width: 1.5; }
+    .col-card { fill: var(--surface); stroke: var(--border); stroke-width: 1.5; }
+    .mod-card { fill: var(--surface-alt); stroke: var(--border); stroke-width: 1.2; }
+    .t-title { fill: var(--fg); font-size: 13px; font-weight: 700; }
+    .t-col { font-size: 13px; font-weight: 700; }
+    .t-mod { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; font-weight: 700; fill: var(--fg); }
+    .t-badge { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10px; font-weight: 600; fill: var(--muted); }
+    .t-desc { font-size: 10.75px; fill: var(--muted); }
+  </style>
+
+  <!-- Outer Frame -->
+  <rect x="1" y="1" width="918" height="330" rx="10" class="frame" />
+  <text x="20" y="27" class="t-title">Clean 11-Module Blueprint (src/mockx/) — Strict One-Way Observer Architecture</text>
+
+  <!-- ================================================================ -->
+  <!-- COLUMN 1: PURE CORE                                              -->
+  <!-- ================================================================ -->
+  <rect x="18" y="42" width="282" height="242" rx="8" class="col-card" />
+  <line x1="28" y1="72" x2="290" y2="72" stroke="var(--border)" stroke-width="1" />
+  <text x="30" y="62" class="t-col" fill="var(--green)">1. Pure Core</text>
+  <text x="288" y="62" text-anchor="end" class="t-badge">0 I/O deps</text>
+
+  <!-- models.py -->
+  <rect x="28" y="82" width="262" height="58" rx="6" class="mod-card" stroke="var(--green)" />
+  <text x="38" y="100" class="t-mod">models.py</text>
+  <text x="280" y="100" text-anchor="end" class="t-badge" fill="var(--green)">DOMAIN &amp; BOOK</text>
+  <text x="38" y="117" class="t-desc">Exact Decimal ↔ int ticks/lots, Order,</text>
+  <text x="38" y="131" class="t-desc">O(1) indexed OrderBook &amp; frozen events</text>
+
+  <!-- latency.py -->
+  <rect x="28" y="148" width="262" height="58" rx="6" class="mod-card" stroke="var(--green)" />
+  <text x="38" y="166" class="t-mod">latency.py</text>
+  <text x="280" y="166" text-anchor="end" class="t-badge" fill="var(--green)">CLOCK &amp; HEAP</text>
+  <text x="38" y="183" class="t-desc">(timestamp, sequence) FIFO min-heap</text>
+  <text x="38" y="197" class="t-desc">external (/advance-time) &amp; realtime modes</text>
+
+  <!-- engine.py -->
+  <rect x="28" y="214" width="262" height="60" rx="6" class="mod-card" stroke="var(--green)" />
+  <text x="38" y="232" class="t-mod">engine.py</text>
+  <text x="280" y="232" text-anchor="end" class="t-badge" fill="var(--green)">MATCHING KERNEL</text>
+  <text x="38" y="249" class="t-desc">Price-time FIFO, 35=D/F/G, cancel-both</text>
+  <text x="38" y="263" class="t-desc">participant_id STP &amp; static book seeding</text>
+
+  <!-- ================================================================ -->
+  <!-- COLUMN 2: PROTOCOLS & RUNTIME                                    -->
+  <!-- ================================================================ -->
+  <rect x="319" y="42" width="282" height="242" rx="8" class="col-card" />
+  <line x1="329" y1="72" x2="591" y2="72" stroke="var(--border)" stroke-width="1" />
+  <text x="331" y="62" class="t-col" fill="var(--blue)">2. Protocols &amp; Runtime</text>
+  <text x="589" y="62" text-anchor="end" class="t-badge">Docker ports</text>
+
+  <!-- gateway.py -->
+  <rect x="329" y="82" width="262" height="44" rx="6" class="mod-card" />
+  <text x="339" y="100" class="t-mod">gateway.py</text>
+  <text x="581" y="100" text-anchor="end" class="t-badge" fill="var(--blue)">FIX 4.4 :4001</text>
+  <text x="339" y="117" class="t-desc">QuickFIX Acceptor, session ClOrdIDs, exact decimals</text>
+
+  <!-- feeds.py -->
+  <rect x="329" y="132" width="262" height="44" rx="6" class="mod-card" />
+  <text x="339" y="150" class="t-mod">feeds.py</text>
+  <text x="581" y="150" text-anchor="end" class="t-badge" fill="var(--violet)">:18000/udp · :18001/tcp</text>
+  <text x="339" y="167" class="t-desc">Passive ITCH 5.0 MoldUDP64 &amp; GLIMPSE 5.0 spins</text>
+
+  <!-- api.py -->
+  <rect x="329" y="182" width="262" height="44" rx="6" class="mod-card" />
+  <text x="339" y="200" class="t-mod">api.py</text>
+  <text x="581" y="200" text-anchor="end" class="t-badge" fill="var(--blue)">REST / WS :8001</text>
+  <text x="339" y="217" class="t-desc">/session/*, /advance-time, /book, /ui &amp; WS L2 stream</text>
+
+  <!-- main.py + cli.py / __init__.py -->
+  <rect x="329" y="232" width="127" height="42" rx="6" class="mod-card" />
+  <text x="339" y="249" class="t-mod">main.py</text>
+  <text x="339" y="265" class="t-desc">Wiring &amp; async Lock</text>
+
+  <rect x="462" y="232" width="129" height="42" rx="6" class="mod-card" />
+  <text x="471" y="249" class="t-mod" font-size="11">cli.py + __init__.py</text>
+  <text x="471" y="265" class="t-desc">Flat YAML entrypoint</text>
+
+  <!-- ================================================================ -->
+  <!-- COLUMN 3: DECOUPLED TELEMETRY                                    -->
+  <!-- ================================================================ -->
+  <rect x="620" y="42" width="282" height="242" rx="8" class="col-card" />
+  <line x1="630" y1="72" x2="892" y2="72" stroke="var(--border)" stroke-width="1" />
+  <text x="632" y="62" class="t-col" fill="var(--amber)">3. Decoupled Telemetry</text>
+  <text x="890" y="62" text-anchor="end" class="t-badge">Passive observers</text>
+
+  <!-- metrics.py -->
+  <rect x="630" y="82" width="262" height="74" rx="6" class="mod-card" />
+  <text x="640" y="101" class="t-mod">metrics.py</text>
+  <text x="882" y="101" text-anchor="end" class="t-badge" fill="var(--amber)">RAM RECORDER</text>
+  <text x="640" y="119" class="t-desc">Passive SessionRecorder buffering top-20</text>
+  <text x="640" y="134" class="t-desc">(2, K) L2 matrices, trades, orders &amp; latency</text>
+  <text x="640" y="149" class="t-desc">in RAM + live /stats counters (0 DB I/O)</text>
+
+  <!-- questdb_writer.py -->
+  <rect x="630" y="164" width="262" height="74" rx="6" class="mod-card" />
+  <text x="640" y="183" class="t-mod">questdb_writer.py</text>
+  <text x="882" y="183" text-anchor="end" class="t-badge" fill="var(--amber)">ILP v2 :9000</text>
+  <text x="640" y="201" class="t-desc">Ensures TIMESTAMP_NS WAL tables via /exec</text>
+  <text x="640" y="216" class="t-desc">&amp; batch-flushes orderbook DOUBLE[][], trades,</text>
+  <text x="640" y="231" class="t-desc">orders &amp; latency on POST /api/v1/session/end</text>
+
+  <!-- Telemetry invariant pill -->
+  <rect x="630" y="246" width="262" height="28" rx="6" fill="var(--bg)" stroke="var(--amber)" stroke-width="1" />
+  <text x="761" y="264" text-anchor="middle" class="t-badge" fill="var(--amber)">Flushes once at /session/end · Zero hot-path lock</text>
+
+  <!-- ================================================================ -->
+  <!-- BOTTOM ARCHITECTURAL INVARIANT BAR                               -->
+  <!-- ================================================================ -->
+  <rect x="18" y="294" width="884" height="26" rx="6" fill="var(--surface)" stroke="var(--border)" stroke-width="1" />
+  <text x="460" y="311" text-anchor="middle" class="t-badge">
+    AST-Verified Boundary:  models.py · latency.py · engine.py  have ZERO imports of quickfix, fastapi, feeds, metrics, or questdb_writer
+  </text>
+</svg>

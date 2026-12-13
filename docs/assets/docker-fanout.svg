@@ -1,0 +1,357 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 336" width="100%" role="img" aria-label="MockX Live Docker Topology and Session Dataflow">
+  <style>
+    svg {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface-alt: #1c2128;
+      --border: #30363d;
+      --edge: #3d444d;
+      --fg: #e6edf3;
+      --muted: #8b949e;
+      --blue: #3b82f6;
+      --green: #22c55e;
+      --violet: #a855f7;
+      --amber: #f59e0b;
+      --pink: #ec4899;
+    }
+    @media (prefers-color-scheme: light) {
+      svg {
+        --bg: #f8fafc;
+        --surface: #ffffff;
+        --surface-alt: #f1f5f9;
+        --border: #cbd5e1;
+        --edge: #94a3b8;
+        --fg: #0f172a;
+        --muted: #475569;
+        --blue: #2563eb;
+        --green: #16a34a;
+        --violet: #7c3aed;
+        --amber: #d97706;
+        --pink: #db2777;
+      }
+    }
+    .frame { fill: var(--bg); stroke: var(--border); stroke-width: 1.5; }
+    .card { fill: var(--surface); stroke-width: 1.75; }
+    .subcard { fill: var(--surface-alt); stroke: var(--border); stroke-width: 1; }
+    .docker-box { fill: none; stroke: var(--border); stroke-width: 1.5; stroke-dasharray: 6 4; }
+    .edge { fill: none; stroke: var(--edge); stroke-width: 1.75; }
+    .edge-dash { fill: none; stroke: var(--edge); stroke-width: 1.5; stroke-dasharray: 4 4; }
+    .t-title { fill: var(--fg); font-size: 13px; font-weight: 700; }
+    .t-box { fill: var(--fg); font-size: 12.5px; font-weight: 700; }
+    .t-sub { fill: var(--muted); font-size: 11px; font-weight: 500; }
+    .t-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10.5px; fill: var(--muted); }
+    .t-pill { font-size: 10.5px; font-weight: 600; fill: var(--fg); }
+
+    @keyframes phase1 {
+      0%, 40% { opacity: 1; }
+      43%, 97% { opacity: 0.38; }
+      100% { opacity: 1; }
+    }
+    @keyframes phase2 {
+      0%, 41% { opacity: 0.38; }
+      44%, 69% { opacity: 1; }
+      72%, 100% { opacity: 0.38; }
+    }
+    @keyframes phase3 {
+      0%, 70% { opacity: 0.38; }
+      73%, 97% { opacity: 1; }
+      100% { opacity: 0.38; }
+    }
+    @keyframes ramGlow {
+      0%, 10% { stroke-width: 1.75; }
+      20%, 36% { stroke-width: 2.75; }
+      40%, 100% { stroke-width: 1.75; }
+    }
+    @keyframes qdbGlow {
+      0%, 80% { stroke-width: 1.75; }
+      84%, 96% { stroke-width: 3; }
+      100% { stroke-width: 1.75; }
+    }
+    .p1-badge { animation: phase1 12s infinite; }
+    .p2-badge { animation: phase2 12s infinite; }
+    .p3-badge { animation: phase3 12s infinite; }
+    .ram-card { animation: ramGlow 12s infinite; }
+    .qdb-card { animation: qdbGlow 12s infinite; }
+  </style>
+
+  <!-- Outer Canvas -->
+  <rect x="1" y="1" width="918" height="334" rx="10" class="frame" />
+
+  <!-- Top Header & 3-Phase Legend -->
+  <text x="20" y="29" class="t-title">Live Docker Fan-Out, GLIMPSE Recovery &amp; QuestDB Batch Flush</text>
+
+  <g class="p1-badge">
+    <rect x="404" y="12" width="162" height="24" rx="12" fill="var(--surface)" stroke="var(--blue)" stroke-width="1.5" />
+    <circle cx="418" cy="24" r="4" fill="var(--blue)" />
+    <text x="428" y="28" class="t-pill">1. FIX 35=D/G Fan-Out</text>
+  </g>
+  <g class="p2-badge">
+    <rect x="574" y="12" width="154" height="24" rx="12" fill="var(--surface)" stroke="var(--violet)" stroke-width="1.5" />
+    <circle cx="588" cy="24" r="4" fill="var(--violet)" />
+    <text x="598" y="28" class="t-pill">2. GLIMPSE 5.0 Spin</text>
+  </g>
+  <g class="p3-badge">
+    <rect x="736" y="12" width="166" height="24" rx="12" fill="var(--surface)" stroke="var(--pink)" stroke-width="1.5" />
+    <circle cx="750" cy="24" r="4" fill="var(--pink)" />
+    <text x="760" y="28" class="t-pill">3. /session/end Flush</text>
+  </g>
+
+  <!-- Docker Compose Boundary -->
+  <rect x="220" y="48" width="682" height="274" rx="10" class="docker-box" />
+  <text x="234" y="67" class="t-mono" font-weight="600">docker-compose.yml · mockx-net (mockx:local + questdb/questdb:9.4.3)</text>
+
+  <!-- Wire & Internal Edges -->
+  <path id="e-cli-gw" d="M 184 117 L 242 117" class="edge" />
+  <path id="e-gw-cli" d="M 242 117 L 184 117" fill="none" />
+  <path id="e-cli-api" d="M 184 193 L 242 193" class="edge" />
+  <path id="e-api-cli" d="M 242 193 L 184 193" fill="none" />
+  <path id="e-cli-feeds" d="M 184 272 L 242 272" class="edge" />
+  <path id="e-feeds-cli" d="M 242 272 L 184 272" fill="none" />
+
+  <path id="e-gw-core" d="M 414 117 L 466 156" class="edge" />
+  <path id="e-core-gw" d="M 466 156 L 414 117" fill="none" />
+  <path id="e-api-core" d="M 414 193 L 466 193" class="edge" />
+  <path id="e-core-api" d="M 466 193 L 414 193" fill="none" />
+  <path id="e-feeds-core" d="M 414 272 L 466 230" class="edge" />
+  <path id="e-core-feeds" d="M 466 230 L 414 272" fill="none" />
+
+  <path id="e-core-ram" d="M 644 156 L 698 125" class="edge-dash" />
+  <path id="e-api-ram" d="M 414 176 C 455 82, 650 82, 698 106" class="edge-dash" />
+  <path id="e-ram-qdb" d="M 791 164 L 791 220" class="edge-dash" />
+
+  <!-- Flush label between metrics.py and QuestDB -->
+  <rect x="726" y="181" width="130" height="20" rx="5" class="subcard" />
+  <text x="791" y="195" text-anchor="middle" class="t-mono">ILP v2 batch flush</text>
+
+  <!-- Left Column: External Clients -->
+  <rect x="20" y="54" width="164" height="264" rx="8" class="card" stroke="var(--blue)" />
+  <text x="102" y="77" text-anchor="middle" class="t-box">External Clients</text>
+  <text x="102" y="93" text-anchor="middle" class="t-sub">Sibling Docker stacks</text>
+
+  <rect x="31" y="108" width="142" height="34" rx="5" class="subcard" />
+  <text x="102" y="123" text-anchor="middle" class="t-pill">Backtesters</text>
+  <text x="102" y="136" text-anchor="middle" class="t-mono">external clock</text>
+
+  <rect x="31" y="150" width="142" height="34" rx="5" class="subcard" />
+  <text x="102" y="165" text-anchor="middle" class="t-pill">MMs &amp; Option Algos</text>
+  <text x="102" y="178" text-anchor="middle" class="t-mono">realtime · 35=G · STP</text>
+
+  <rect x="31" y="192" width="142" height="34" rx="5" class="subcard" />
+  <text x="102" y="207" text-anchor="middle" class="t-pill">L3 Book Replays</text>
+  <text x="102" y="220" text-anchor="middle" class="t-mono">seeded initial book</text>
+
+  <rect x="31" y="234" width="142" height="34" rx="5" class="subcard" />
+  <text x="102" y="249" text-anchor="middle" class="t-pill">Feed &amp; SOR Engines</text>
+  <text x="102" y="262" text-anchor="middle" class="t-mono">ITCH + GLIMPSE C++</text>
+
+  <text x="102" y="298" text-anchor="middle" class="t-sub">Strict wire-port isolation</text>
+
+  <!-- Protocol Column -->
+  <!-- gateway.py -->
+  <rect x="242" y="86" width="172" height="62" rx="7" class="card" stroke="var(--blue)" />
+  <text x="328" y="106" text-anchor="middle" class="t-box">gateway.py</text>
+  <text x="328" y="123" text-anchor="middle" class="t-mono">FIX 4.4 · :4001/tcp</text>
+  <text x="328" y="138" text-anchor="middle" class="t-sub">35=D / F / G ↔ 35=8 / 9</text>
+
+  <!-- api.py -->
+  <rect x="242" y="162" width="172" height="62" rx="7" class="card" stroke="var(--blue)" />
+  <text x="328" y="182" text-anchor="middle" class="t-box">api.py</text>
+  <text x="328" y="199" text-anchor="middle" class="t-mono">REST · WS · UI · :8001</text>
+  <text x="328" y="214" text-anchor="middle" class="t-sub">/session/* · /advance-time</text>
+
+  <!-- feeds.py -->
+  <rect x="242" y="238" width="172" height="68" rx="7" class="card" stroke="var(--violet)" />
+  <text x="328" y="258" text-anchor="middle" class="t-box">feeds.py</text>
+  <text x="328" y="275" text-anchor="middle" class="t-mono">ITCH 5.0 · :18000/udp</text>
+  <text x="328" y="292" text-anchor="middle" class="t-mono">GLIMPSE 5.0 · :18001/tcp</text>
+
+  <!-- Pure Core Column -->
+  <rect x="466" y="112" width="178" height="162" rx="8" class="card" stroke="var(--green)" />
+  <rect x="503" y="122" width="104" height="18" rx="9" fill="var(--surface-alt)" stroke="var(--green)" stroke-width="1" />
+  <text x="555" y="135" text-anchor="middle" class="t-mono" fill="var(--green)" font-weight="700">0 I/O IMPORTS</text>
+  <text x="555" y="158" text-anchor="middle" class="t-box" font-size="13.5">Pure Core</text>
+  <text x="555" y="177" text-anchor="middle" class="t-mono">latency.py (ts, seq)</text>
+  <text x="555" y="195" text-anchor="middle" class="t-mono">engine.py (FIFO / STP)</text>
+  <text x="555" y="213" text-anchor="middle" class="t-mono">models.py O(1) Book</text>
+  <text x="555" y="234" text-anchor="middle" class="t-sub">Exact int ticks &amp; lots</text>
+  <text x="555" y="252" text-anchor="middle" class="t-sub">external | realtime clock</text>
+
+  <!-- Telemetry Column -->
+  <!-- metrics.py -->
+  <rect x="698" y="86" width="186" height="78" rx="7" class="card ram-card" stroke="var(--amber)" />
+  <text x="791" y="108" text-anchor="middle" class="t-box">metrics.py</text>
+  <text x="791" y="126" text-anchor="middle" class="t-sub">SessionRecorder (RAM only)</text>
+  <text x="791" y="144" text-anchor="middle" class="t-mono" fill="var(--amber)">0 hot-path DB I/O</text>
+
+  <!-- QuestDB 9.4.3 -->
+  <rect x="698" y="220" width="186" height="86" rx="7" class="card qdb-card" stroke="var(--pink)" />
+  <text x="791" y="241" text-anchor="middle" class="t-box">QuestDB 9.4.3</text>
+  <text x="791" y="258" text-anchor="middle" class="t-mono">questdb_writer.py · :9000</text>
+  <text x="791" y="275" text-anchor="middle" class="t-mono">orderbook DOUBLE[][]</text>
+  <text x="791" y="291" text-anchor="middle" class="t-sub">trades · orders · latency</text>
+
+  <!-- ================================================================ -->
+  <!-- ANIMATED PACKETS (12s continuous loop)                           -->
+  <!-- ================================================================ -->
+
+  <!-- ACT 1 (0s - 4.8s): Two FIX 35=D/G orders enter & fan out 4 ways -->
+  <!-- Wave A inbound: Clients -> gateway -> Core -->
+  <circle r="5.5" fill="var(--blue)" opacity="0">
+    <animateMotion dur="12s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.02;0.08;1" calcMode="linear">
+      <mpath href="#e-cli-gw" />
+    </animateMotion>
+    <animate attributeName="opacity" dur="12s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.019;0.02;0.08;0.081;1" />
+  </circle>
+  <circle r="5.5" fill="var(--green)" opacity="0">
+    <animateMotion dur="12s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.085;0.145;1" calcMode="linear">
+      <mpath href="#e-gw-core" />
+    </animateMotion>
+    <animate attributeName="opacity" dur="12s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.084;0.085;0.145;0.146;1" />
+  </circle>
+
+  <!-- Wave A fan-out: Core -> FIX 35=8, WS, ITCH, RAM -->
+  <circle r="5" fill="var(--green)" opacity="0">
+    <animateMotion dur="12s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.15;0.20;1" calcMode="linear">
+      <mpath href="#e-core-gw" />
+    </animateMotion>
+    <animate attributeName="opacity" dur="12s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.149;0.15;0.20;0.201;1" />
+  </circle>
+  <circle r="5" fill="var(--green)" opacity="0">
+    <animateMotion dur="12s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.20;0.25;1" calcMode="linear">
+      <mpath href="#e-gw-cli" />
+    </animateMotion>
+    <animate attributeName="opacity" dur="12s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.199;0.20;0.25;0.251;1" />
+  </circle>
+
+  <circle r="5" fill="var(--blue)" opacity="0">
+    <animateMotion dur="12s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.15;0.20;1" calcMode="linear">
+      <mpath href="#e-core-api" />
+    </animateMotion>
+    <animate attributeName="opacity" dur="12s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.149;0.15;0.20;0.201;1" />
+  </circle>
+  <circle r="5" fill="var(--blue)" opacity="0">
+    <animateMotion dur="12s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.20;0.25;1" calcMode="linear">
+      <mpath href="#e-api-cli" />
+    </animateMotion>
+    <animate attributeName="opacity" dur="12s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.199;0.20;0.25;0.251;1" />
+  </circle>
+
+  <circle r="5" fill="var(--violet)" opacity="0">
+    <animateMotion dur="12s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.15;0.20;1" calcMode="linear">
+      <mpath href="#e-core-feeds" />
+    </animateMotion>
+    <animate attributeName="opacity" dur="12s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.149;0.15;0.20;0.201;1" />
+  </circle>
+  <circle r="5" fill="var(--violet)" opacity="0">
+    <animateMotion dur="12s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.20;0.25;1" calcMode="linear">
+      <mpath href="#e-feeds-cli" />
+    </animateMotion>
+    <animate attributeName="opacity" dur="12s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.199;0.20;0.25;0.251;1" />
+  </circle>
+
+  <circle r="5" fill="var(--amber)" opacity="0">
+    <animateMotion dur="12s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.15;0.22;1" calcMode="linear">
+      <mpath href="#e-core-ram" />
+    </animateMotion>
+    <animate attributeName="opacity" dur="12s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.149;0.15;0.22;0.221;1" />
+  </circle>
+
+  <!-- Wave B inbound & fan-out (25% - 40%) -->
+  <circle r="5.5" fill="var(--blue)" opacity="0">
+    <animateMotion dur="12s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.24;0.29;1" calcMode="linear">
+      <mpath href="#e-cli-gw" />
+    </animateMotion>
+    <animate attributeName="opacity" dur="12s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.239;0.24;0.29;0.291;1" />
+  </circle>
+  <circle r="5.5" fill="var(--green)" opacity="0">
+    <animateMotion dur="12s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.295;0.345;1" calcMode="linear">
+      <mpath href="#e-gw-core" />
+    </animateMotion>
+    <animate attributeName="opacity" dur="12s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.294;0.295;0.345;0.346;1" />
+  </circle>
+  <circle r="5" fill="var(--green)" opacity="0">
+    <animateMotion dur="12s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.35;0.40;1" calcMode="linear">
+      <mpath href="#e-core-gw" />
+    </animateMotion>
+    <animate attributeName="opacity" dur="12s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.349;0.35;0.40;0.401;1" />
+  </circle>
+  <circle r="5" fill="var(--violet)" opacity="0">
+    <animateMotion dur="12s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.35;0.40;1" calcMode="linear">
+      <mpath href="#e-core-feeds" />
+    </animateMotion>
+    <animate attributeName="opacity" dur="12s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.349;0.35;0.40;0.401;1" />
+  </circle>
+  <circle r="5" fill="var(--amber)" opacity="0">
+    <animateMotion dur="12s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.35;0.40;1" calcMode="linear">
+      <mpath href="#e-core-ram" />
+    </animateMotion>
+    <animate attributeName="opacity" dur="12s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.349;0.35;0.40;0.401;1" />
+  </circle>
+
+  <!-- ACT 2 (45% - 69%): GLIMPSE SoupBinTCP Login -> Atomic Core Cut -> Spin Stream -->
+  <circle r="5.5" fill="var(--violet)" opacity="0">
+    <animateMotion dur="12s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.45;0.51;1" calcMode="linear">
+      <mpath href="#e-cli-feeds" />
+    </animateMotion>
+    <animate attributeName="opacity" dur="12s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.449;0.45;0.51;0.511;1" />
+  </circle>
+  <circle r="5.5" fill="var(--violet)" opacity="0">
+    <animateMotion dur="12s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.515;0.57;1" calcMode="linear">
+      <mpath href="#e-feeds-core" />
+    </animateMotion>
+    <animate attributeName="opacity" dur="12s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.514;0.515;0.57;0.571;1" />
+  </circle>
+  <!-- Spin packets R, H, A..., G(next_seq) returning -->
+  <circle r="5.5" fill="var(--green)" opacity="0">
+    <animateMotion dur="12s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.58;0.63;1" calcMode="linear">
+      <mpath href="#e-core-feeds" />
+    </animateMotion>
+    <animate attributeName="opacity" dur="12s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.579;0.58;0.63;0.631;1" />
+  </circle>
+  <circle r="5.5" fill="var(--green)" opacity="0">
+    <animateMotion dur="12s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.63;0.68;1" calcMode="linear">
+      <mpath href="#e-feeds-cli" />
+    </animateMotion>
+    <animate attributeName="opacity" dur="12s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.629;0.63;0.68;0.681;1" />
+  </circle>
+  <circle r="5" fill="var(--violet)" opacity="0">
+    <animateMotion dur="12s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.645;0.695;1" calcMode="linear">
+      <mpath href="#e-feeds-cli" />
+    </animateMotion>
+    <animate attributeName="opacity" dur="12s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.644;0.645;0.695;0.696;1" />
+  </circle>
+
+  <!-- ACT 3 (74% - 96%): POST /api/v1/session/end -> RAM Batch Flush -> QuestDB :9000 -->
+  <circle r="5.5" fill="var(--pink)" opacity="0">
+    <animateMotion dur="12s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.74;0.79;1" calcMode="linear">
+      <mpath href="#e-cli-api" />
+    </animateMotion>
+    <animate attributeName="opacity" dur="12s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.739;0.74;0.79;0.791;1" />
+  </circle>
+  <circle r="5" fill="var(--amber)" opacity="0">
+    <animateMotion dur="12s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.795;0.855;1" calcMode="linear">
+      <mpath href="#e-api-ram" />
+    </animateMotion>
+    <animate attributeName="opacity" dur="12s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.794;0.795;0.855;0.856;1" />
+  </circle>
+  <!-- 3 cascading ILP v2 batch packets from metrics.py RAM into QuestDB -->
+  <circle r="6" fill="var(--pink)" opacity="0">
+    <animateMotion dur="12s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.86;0.92;1" calcMode="linear">
+      <mpath href="#e-ram-qdb" />
+    </animateMotion>
+    <animate attributeName="opacity" dur="12s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.859;0.86;0.92;0.921;1" />
+  </circle>
+  <circle r="5.5" fill="var(--amber)" opacity="0">
+    <animateMotion dur="12s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.88;0.94;1" calcMode="linear">
+      <mpath href="#e-ram-qdb" />
+    </animateMotion>
+    <animate attributeName="opacity" dur="12s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.879;0.88;0.94;0.941;1" />
+  </circle>
+  <circle r="5.5" fill="var(--pink)" opacity="0">
+    <animateMotion dur="12s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.90;0.96;1" calcMode="linear">
+      <mpath href="#e-ram-qdb" />
+    </animateMotion>
+    <animate attributeName="opacity" dur="12s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.899;0.90;0.96;0.961;1" />
+  </circle>
+</svg>
