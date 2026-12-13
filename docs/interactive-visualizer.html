@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MockX — Interactive Architecture &amp; Order Pipeline Playground</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --card: #161b22;
+      --card-alt: #1c2128;
+      --border: #30363d;
+      --fg: #e6edf3;
+      --muted: #8b949e;
+      --primary: #3b82f6;
+      --primary-fg: #ffffff;
+      --green: #22c55e;
+      --violet: #a855f7;
+      --amber: #f59e0b;
+      --pink: #ec4899;
+    }
+    @media (prefers-color-scheme: light) {
+      :root:not([data-theme="dark"]) {
+        --bg: #f8fafc;
+        --card: #ffffff;
+        --card-alt: #f1f5f9;
+        --border: #cbd5e1;
+        --fg: #0f172a;
+        --muted: #475569;
+        --primary: #2563eb;
+        --primary-fg: #ffffff;
+        --green: #16a34a;
+        --violet: #7c3aed;
+        --amber: #d97706;
+        --pink: #db2777;
+      }
+    }
+    :root[data-theme="light"] {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --card-alt: #f1f5f9;
+      --border: #cbd5e1;
+      --fg: #0f172a;
+      --muted: #475569;
+      --primary: #2563eb;
+      --primary-fg: #ffffff;
+      --green: #16a34a;
+      --violet: #7c3aed;
+      --amber: #d97706;
+      --pink: #db2777;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px 16px 40px;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    .container { max-width: 940px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+    .header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+    .header h1 { margin: 0; font-size: 18px; font-weight: 700; }
+    .header p { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
+    .panel { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+    .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+    .btn-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .tabs { display: inline-flex; background: var(--card-alt); padding: 3px; border-radius: 7px; border: 1px solid var(--border); gap: 4px; }
+    button {
+      font: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--card-alt);
+      color: var(--fg);
+      cursor: pointer;
+      transition: border-color 0.15s, opacity 0.15s, background 0.15s;
+    }
+    button:hover { border-color: var(--primary); }
+    button.primary { background: var(--primary); border-color: var(--primary); color: var(--primary-fg); }
+    button.primary:hover { opacity: 0.9; }
+    button.tab-inactive { border-color: transparent; background: transparent; color: var(--muted); }
+    button.tab-inactive:hover { color: var(--fg); }
+    .pill {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.5px;
+      padding: 3px 9px;
+      border-radius: 6px;
+      background: var(--card-alt);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    @media (max-width: 720px) { .grid-3 { grid-template-columns: 1fr; } }
+    .col-box { background: var(--card-alt); border: 1px solid var(--border); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+    .col-head { display: flex; justify-content: space-between; align-items: center; padding-bottom: 6px; border-bottom: 1px solid var(--border); font-weight: 700; font-size: 12.5px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+    .mod-btn { width: 100%; display: flex; justify-content: space-between; align-items: center; text-align: left; background: var(--card); padding: 6px 8px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .muted { color: var(--muted); }
+    .inspector { background: var(--card-alt); border: 1px solid var(--border); border-radius: 8px; padding: 11px 12px; }
+    .inspector-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 5px; }
+    .canvas-wrap { width: 100%; overflow-x: auto; }
+    canvas { width: 100%; min-width: 640px; display: block; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div>
+        <h1>MockX — Interactive Architecture &amp; Order Pipeline</h1>
+        <p>FIX 4.4 (:4001) · REST / WS / UI (:8001) · ITCH 5.0 (:18000/udp) · GLIMPSE 5.0 (:18001/tcp) · QuestDB 9.4.3 (:9000)</p>
+      </div>
+      <button onclick="toggleTheme()" id="theme-btn">Toggle Light / Dark</button>
+    </div>
+
+    <!-- PANEL 1: ORDER PIPELINE & BURST VISUALIZER -->
+    <section class="panel">
+      <div class="bar">
+        <div class="btn-group">
+          <strong>1. Deterministic Order-to-Execution Pipeline</strong>
+          <span id="stats-pill" class="pill">Matched: 0 · Observer events: 0</span>
+        </div>
+        <div class="btn-group">
+          <button onclick="spawnSingle()">+ Single Order</button>
+          <button class="primary" onclick="spawnBurst()">⚡ Send Order Burst</button>
+        </div>
+      </div>
+      <div class="canvas-wrap">
+        <canvas id="pipeCanvas" width="860" height="220"></canvas>
+      </div>
+      <div class="muted" style="font-size: 12px;">
+        Uniform <code class="mono">(timestamp, sequence)</code> FIFO scheduled path for <code class="mono">35=D</code> New, <code class="mono">35=F</code> Cancel, and <code class="mono">35=G</code> Cancel/Replace — passive one-way observers tap <code class="mono">engine.py</code> with zero hot-path DB I/O.
+      </div>
+    </section>
+
+    <!-- PANEL 2: 11-MODULE BLUEPRINT (NO LOC) & LIVE DOCKER FAN-OUT -->
+    <section class="panel">
+      <div class="bar">
+        <div class="tabs">
+          <button id="btn-arch" class="primary" onclick="switchTab('arch')">2A. Clean 11-Module Blueprint</button>
+          <button id="btn-flow" class="tab-inactive" onclick="switchTab('flow')">2B. Live Docker Fan-Out &amp; QuestDB Flush</button>
+        </div>
+        <div id="flow-controls" class="btn-group hidden">
+          <button onclick="triggerEvent('order')">+ FIX 35=D / 35=G</button>
+          <button onclick="triggerEvent('glimpse')">📸 GLIMPSE Spin</button>
+          <button class="primary" onclick="triggerEvent('flush')">⏹ /session/end → QuestDB</button>
+        </div>
+      </div>
+
+      <!-- TAB 2A: 11-MODULE BLUEPRINT -->
+      <div id="tab-arch" style="display: flex; flex-direction: column; gap: 10px;">
+        <div class="grid-3">
+          <div class="col-box">
+            <div class="col-head">
+              <span style="color: var(--green);">1. Pure Core</span>
+              <span class="mono muted" style="font-size: 11px;">0 I/O deps</span>
+            </div>
+            <button class="mod-btn" onclick="showFile('models')">
+              <span class="mono">models.py</span><span class="mono muted" style="font-size: 11px;">O(1) Book</span>
+            </button>
+            <button class="mod-btn" onclick="showFile('latency')">
+              <span class="mono">latency.py</span><span class="mono muted" style="font-size: 11px;">FIFO Clock</span>
+            </button>
+            <button class="mod-btn" onclick="showFile('engine')">
+              <span class="mono">engine.py</span><span class="mono muted" style="font-size: 11px;">Matching</span>
+            </button>
+          </div>
+
+          <div class="col-box">
+            <div class="col-head">
+              <span style="color: var(--primary);">2. Protocols &amp; Runtime</span>
+              <span class="mono muted" style="font-size: 11px;">Docker ports</span>
+            </div>
+            <div class="grid-2">
+              <button class="mod-btn" onclick="showFile('gateway')">
+                <span class="mono">gateway.py</span><span class="mono muted" style="font-size: 11px;">:4001</span>
+              </button>
+              <button class="mod-btn" onclick="showFile('feeds')">
+                <span class="mono">feeds.py</span><span class="mono muted" style="font-size: 11px;">:18000/1</span>
+              </button>
+              <button class="mod-btn" onclick="showFile('api')">
+                <span class="mono">api.py</span><span class="mono muted" style="font-size: 11px;">:8001</span>
+              </button>
+              <button class="mod-btn" onclick="showFile('main')">
+                <span class="mono">main.py</span><span class="mono muted" style="font-size: 11px;">Lock</span>
+              </button>
+            </div>
+            <button class="mod-btn" onclick="showFile('cli')">
+              <span class="mono">cli.py + __init__.py</span><span class="mono muted" style="font-size: 11px;">YAML Config</span>
+            </button>
+          </div>
+
+          <div class="col-box">
+            <div class="col-head">
+              <span style="color: var(--amber);">3. Decoupled Telemetry</span>
+              <span class="mono muted" style="font-size: 11px;">Observer only</span>
+            </div>
+            <button class="mod-btn" onclick="showFile('metrics')">
+              <span class="mono">metrics.py</span><span class="mono muted" style="font-size: 11px;">RAM Buffer</span>
+            </button>
+            <button class="mod-btn" onclick="showFile('questdb_writer')">
+              <span class="mono">questdb_writer.py</span><span class="mono muted" style="font-size: 11px;">ILP :9000</span>
+            </button>
+            <div class="muted" style="font-size: 11.5px; padding-top: 2px;">
+              Batch-flushes <code class="mono">DOUBLE[][]</code> depth, trades, orders &amp; latency on <code class="mono">/session/end</code>.
+            </div>
+          </div>
+        </div>
+
+        <div class="inspector">
+          <div class="inspector-top">
+            <strong id="file-title">engine.py — Pure Deterministic Matching Kernel</strong>
+            <span id="file-tag" class="pill">ZERO PROTOCOL LEAKAGE</span>
+          </div>
+          <div id="file-desc" class="muted">
+            Price-time FIFO matching supporting 35=D New, 35=F Cancel, 35=G Cancel/Replace priority rules, cancel-both participant_id STP, and static initial_orders_file book seeding. Emits pure BookEvents with zero FIX, HTTP, ITCH, or QuestDB imports.
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2B: LIVE DOCKER FAN-OUT -->
+      <div id="tab-flow" class="hidden" style="display: flex; flex-direction: column; gap: 8px;">
+        <div class="canvas-wrap">
+          <canvas id="flowCanvas" width="860" height="255"></canvas>
+        </div>
+        <div id="flow-status" class="muted" style="font-size: 12px;">
+          Click <strong>+ FIX 35=D / 35=G</strong>, <strong>GLIMPSE Spin</strong>, or <strong>/session/end → QuestDB</strong> above to watch events traverse the Docker boundary.
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    function cv(name, fb) {
+      return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fb;
+    }
+
+    function toggleTheme() {
+      const root = document.documentElement;
+      const cur = root.getAttribute("data-theme");
+      const prefersLight = window.matchMedia("(prefers-color-scheme: light)").matches;
+      const isLight = cur ? cur === "light" : prefersLight;
+      root.setAttribute("data-theme", isLight ? "dark" : "light");
+    }
+
+    // ------------------------------------------------------------------
+    // PANEL 1: ORDER PIPELINE & BURST
+    // ------------------------------------------------------------------
+    const STAGES = [
+      { x: 92,  y: 74, w: 138, h: 50, label: "1. FIX 35=D/F/G", sub: "gateway.py :4001", color: "--primary" },
+      { x: 261, y: 74, w: 138, h: 50, label: "2. Inbound Heap", sub: "net/2 + sess_delay", color: "--green" },
+      { x: 430, y: 74, w: 146, h: 50, label: "3. Engine + Book", sub: "+ engine_ms · O(1)", color: "--green" },
+      { x: 599, y: 74, w: 138, h: 50, label: "4. Outbound Heap", sub: "+ net/2 return", color: "--green" },
+      { x: 768, y: 74, w: 138, h: 50, label: "5. FIX 35=8 / 9", sub: "Exact Decimal out", color: "--primary" }
+    ];
+    const OBSERVERS = [
+      { x: 235, y: 174, w: 168, h: 46, label: "feeds.py", sub: "ITCH :18000/udp", color: "--violet" },
+      { x: 430, y: 174, w: 168, h: 46, label: "api.py", sub: "WS /ws/{sym} :8001", color: "--primary" },
+      { x: 625, y: 174, w: 168, h: 46, label: "metrics.py", sub: "RAM Buffer (0 DB I/O)", color: "--amber" }
+    ];
+
+    let orders = [], taps = [], matchedCount = 0, obsCount = 0, lastAuto = 0, engineFlashUntil = 0;
+
+    function spawnSingle() {
+      orders.push({ p: 0, speed: 0.0085, tapped: false, color: "--green" });
+    }
+    function spawnBurst() {
+      const colors = ["--green", "--primary", "--green", "--violet"];
+      for (let i = 0; i < 4; i++) {
+        orders.push({ p: -i * 0.11, speed: 0.0105, tapped: false, color: colors[i % colors.length] });
+      }
+    }
+
+    function drawStageNode(ctx, n, dashed, highlight) {
+      ctx.save();
+      ctx.fillStyle = cv("--card", "#161b22");
+      ctx.strokeStyle = cv(n.color, "#22c55e");
+      ctx.lineWidth = highlight ? 2.8 : 1.8;
+      if (dashed) ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.roundRect(n.x - n.w / 2, n.y - n.h / 2, n.w, n.h, 7);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = cv("--fg", "#e6edf3");
+      ctx.font = "600 12px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(n.label, n.x, n.y - 4);
+
+      ctx.fillStyle = cv("--muted", "#8b949e");
+      ctx.font = "400 11.5px ui-monospace, monospace";
+      ctx.fillText(n.sub, n.x, n.y + 13);
+    }
+
+    function drawPipeline(ts) {
+      const canvas = document.getElementById("pipeCanvas");
+      const ctx = canvas.getContext("2d");
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      if (ts - lastAuto > 3200 && orders.length === 0) {
+        spawnSingle();
+        lastAuto = ts;
+      }
+
+      const border = cv("--border", "#30363d");
+      const x0 = STAGES[0].x, x1 = STAGES[STAGES.length - 1].x, yMain = STAGES[0].y;
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(x0, yMain);
+      ctx.lineTo(x1, yMain);
+      ctx.stroke();
+
+      const eng = STAGES[2];
+      OBSERVERS.forEach(obs => {
+        ctx.save();
+        ctx.strokeStyle = border;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(eng.x, eng.y + eng.h / 2);
+        ctx.lineTo(obs.x, obs.y - obs.h / 2);
+        ctx.stroke();
+        ctx.restore();
+      });
+
+      STAGES.forEach((s, idx) => drawStageNode(ctx, s, false, idx === 2 && ts < engineFlashUntil));
+      OBSERVERS.forEach(o => drawStageNode(ctx, o, true, false));
+
+      orders.forEach(pkt => {
+        pkt.p += pkt.speed;
+        if (!pkt.tapped && pkt.p >= 0.5) {
+          pkt.tapped = true;
+          matchedCount += 1;
+          obsCount += 3;
+          engineFlashUntil = ts + 260;
+          document.getElementById("stats-pill").textContent = `Matched: ${matchedCount} · Observer events: ${obsCount}`;
+          OBSERVERS.forEach(obs => {
+            taps.push({ x0: eng.x, y0: eng.y + eng.h / 2, x1: obs.x, y1: obs.y - obs.h / 2, p: 0, color: obs.color });
+          });
+        }
+        if (pkt.p >= 0 && pkt.p <= 1) {
+          const x = x0 + pkt.p * (x1 - x0);
+          ctx.fillStyle = cv(pkt.color, "#22c55e");
+          ctx.beginPath();
+          ctx.arc(x, yMain, 6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      });
+      orders = orders.filter(pkt => pkt.p <= 1.02);
+
+      taps.forEach(tp => {
+        tp.p += 0.035;
+        if (tp.p <= 1) {
+          ctx.fillStyle = cv(tp.color, "#f59e0b");
+          ctx.beginPath();
+          ctx.arc(tp.x0 + (tp.x1 - tp.x0) * tp.p, tp.y0 + (tp.y1 - tp.y0) * tp.p, 4.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      });
+      taps = taps.filter(tp => tp.p <= 1);
+      requestAnimationFrame(drawPipeline);
+    }
+
+    // ------------------------------------------------------------------
+    // PANEL 2: 11-MODULE BLUEPRINT & DOCKER FAN-OUT
+    // ------------------------------------------------------------------
+    const FILES = {
+      models: {
+        title: "models.py — Exact Integer Ticks/Lots, Instrument & O(1) Indexed OrderBook",
+        tag: "CORE DOMAIN",
+        desc: "Converts Decimal prices and quantities at the boundary into exact integer price_ticks and qty_lots. OrderBook maintains sorted ladders + OrderedDict levels + O(1) order/lot indices, plus frozen ExecutionReport, OrderCancelReject, Trade, MarketDataSnapshot, and BookEvent."
+      },
+      latency: {
+        title: "latency.py — Deterministic (timestamp, sequence) FIFO LatencyScheduler",
+        tag: "CORE CLOCK",
+        desc: "Priority queue with strict (timestamp, sequence) FIFO tie-breaking and inclusive run_until(<= target_time). Supports external mode (/admin/advance-time for deterministic backtests) and realtime mode (wall-clock * rate in (0, 1]), plus per-session latency delays."
+      },
+      engine: {
+        title: "engine.py — Pure MatchingEngine (35=D New, 35=F Cancel, 35=G Replace, STP, Seed)",
+        tag: "ZERO PROTOCOL LEAKAGE",
+        desc: "Price-time FIFO matching, immutable per-fill ExecutionReports, IOC/Market remainder cancellation, version-fenced PENDING_NEW cancels, 35=G priority retention/loss rules, cancel-both participant_id STP, and static initial_orders_file seeding."
+      },
+      gateway: {
+        title: "gateway.py — QuickFIX 4.4 SocketAcceptor (:4001)",
+        tag: "FIX 35=D / F / G",
+        desc: "Parses NewOrderSingle (35=D), OrderCancelRequest (35=F), and OrderCancelReplaceRequest (35=G); scopes ClOrdID per FIX session; maps session_participants for STP; formats exact canonical decimal strings on outbound 35=8 and 35=9."
+      },
+      feeds: {
+        title: "feeds.py — Passive ITCH 5.0 (MoldUDP64 :18000/udp) & GLIMPSE 5.0 (SoupBinTCP :18001/tcp)",
+        tag: "PASSIVE BOOK OBSERVER",
+        desc: "Subscribes passively to engine.on_book_event, owns its private order_id → order_ref_num map, aliases >8-char tickers into unique 8-byte ITCH Stock codes, publishes MoldUDP64 (multicast + unicast_targets), and serves atomic SoupBinTCP GLIMPSE spins (R, H, A, G)."
+      },
+      api: {
+        title: "api.py — FastAPI REST, Live Book UI & WebSocket (:8000 → host :8001)",
+        tag: "CONTROL & L2 STREAM",
+        desc: "Serves /healthz, /readyz, /symbols, /book/{symbol}, /stats, /ui/{symbol}, WS /ws/{symbol}, /admin/advance-time (timestamp or milliseconds), and /api/v1/session/start|end (resetting state, rotating ITCH generation, and flushing telemetry)."
+      },
+      main: {
+        title: "main.py — MockExchange Composition Root & Single Async Lock",
+        tag: "COMPOSITION ROOT",
+        desc: "Wires LatencyScheduler, MatchingEngine, FIXGateway, FeedService, ExchangeAPI, SessionRecorder, and QuestDBWriter under a single asyncio.Lock serializing inbound commands, clock steps, session transitions, and GLIMPSE snapshot cuts."
+      },
+      cli: {
+        title: "cli.py + __init__.py — Flat Container-Immutable YAML/JSON Config & Entrypoint",
+        tag: "CONTAINER ENTRYPOINT",
+        desc: "Loads container-immutable YAML/JSON config (instruments, scheduler.mode, scheduler.rate, latency, execution, feeds, questdb, optional initial_orders_file) with QUESTDB_* environment overrides."
+      },
+      metrics: {
+        title: "metrics.py — Decoupled In-RAM SessionRecorder",
+        tag: "PASSIVE RAM OBSERVER",
+        desc: "Observes execution reports, trades, L2 snapshots (building top-20 (2, K) float64 matrices), and order stage timings in RAM during an active session while serving live /stats counters—zero database I/O on the matching hot path."
+      },
+      questdb_writer: {
+        title: "questdb_writer.py — QuestDB 9.4.3 Schema DDL & End-of-Session ILP v2 Writer",
+        tag: "DOUBLE[][] BATCH FLUSH",
+        desc: "Ensures TIMESTAMP_NS WAL tables via /exec and batch-flushes RAM buffers once on POST /api/v1/session/end over ILP/HTTP v2 (:9000), writing orderbook (bids DOUBLE[][], asks DOUBLE[][]), trades, orders, and latency."
+      }
+    };
+
+    function showFile(k) {
+      const f = FILES[k];
+      document.getElementById("file-title").textContent = f.title;
+      document.getElementById("file-tag").textContent = f.tag;
+      document.getElementById("file-desc").textContent = f.desc;
+    }
+
+    let tab = "arch", raf = null, pulses = [], ramRows = 12, qdbFlushed = 0;
+    const NODES = {
+      clients:  { x: 84,  y: 130, w: 132, h: 176, label: "Docker Clients", sub: "Backtest · Algos\nReplay · SOR", color: "--primary" },
+      gateway:  { x: 274, y: 62,  w: 132, h: 48,  label: "gateway.py", sub: "FIX :4001 (D/F/G)", color: "--primary" },
+      api:      { x: 274, y: 128, w: 132, h: 48,  label: "api.py", sub: "REST/WS :8001", color: "--primary" },
+      feeds:    { x: 274, y: 196, w: 132, h: 50,  label: "feeds.py", sub: "ITCH :18000 / GLIMPSE", color: "--violet" },
+      core:     { x: 486, y: 118, w: 154, h: 96,  label: "Pure Core", sub: "latency + engine\n+ O(1) OrderBook", color: "--green" },
+      metrics:  { x: 694, y: 78,  w: 146, h: 60,  label: "metrics.py", sub: "RAM Buffer", color: "--amber" },
+      questdb:  { x: 694, y: 184, w: 146, h: 60,  label: "QuestDB 9.4.3", sub: "DOUBLE[][] :9000", color: "--pink" }
+    };
+
+    function switchTab(next) {
+      tab = next;
+      const isArch = next === "arch";
+      document.getElementById("tab-arch").classList.toggle("hidden", !isArch);
+      document.getElementById("tab-flow").classList.toggle("hidden", isArch);
+      document.getElementById("flow-controls").classList.toggle("hidden", isArch);
+      document.getElementById("btn-arch").className = isArch ? "primary" : "tab-inactive";
+      document.getElementById("btn-flow").className = !isArch ? "primary" : "tab-inactive";
+      if (!isArch) {
+        if (pulses.length === 0) triggerEvent("order");
+        loopFlow();
+      } else if (raf) {
+        cancelAnimationFrame(raf);
+        raf = null;
+      }
+    }
+
+    function addPulse(fromKey, toKey, delayMs, colorVar, onArrive) {
+      pulses.push({ from: NODES[fromKey], to: NODES[toKey], start: performance.now() + delayMs, dur: 620, colorVar, done: false, onArrive });
+    }
+
+    function triggerEvent(kind) {
+      const status = document.getElementById("flow-status");
+      if (kind === "order") {
+        status.textContent = "FIX 35=D/G enters gateway.py (:4001) → scheduled in latency.py → matched in engine.py → fans out to FIX 35=8, WS (:8001), ITCH MoldUDP64 (:18000/udp), and metrics.py RAM buffer (0 DB I/O!).";
+        addPulse("clients", "gateway", 0, "--primary");
+        addPulse("gateway", "core", 550, "--green");
+        addPulse("core", "gateway", 1180, "--green");
+        addPulse("gateway", "clients", 1750, "--green");
+        addPulse("core", "api", 1180, "--primary");
+        addPulse("api", "clients", 1750, "--primary");
+        addPulse("core", "feeds", 1180, "--violet");
+        addPulse("feeds", "clients", 1750, "--violet");
+        addPulse("core", "metrics", 1180, "--amber", () => { ramRows += 4; });
+      } else if (kind === "glimpse") {
+        status.textContent = "Recovering feed client logs into SoupBinTCP (:18001/tcp) → feeds.py takes atomic lock cut of OrderBook + next_itch_sequence → streams R, H, A..., G(next_seq), Z.";
+        addPulse("clients", "feeds", 0, "--violet");
+        addPulse("feeds", "core", 520, "--violet");
+        addPulse("core", "feeds", 1050, "--green");
+        addPulse("feeds", "clients", 1600, "--green");
+      } else if (kind === "flush") {
+        const count = ramRows;
+        status.textContent = `POST /api/v1/session/end → questdb_writer.py batch-flushes ${count} RAM rows (orderbook DOUBLE[][], trades, orders, latency) via ILP/HTTP v2 to QuestDB 9.4.3 (:9000)!`;
+        addPulse("clients", "api", 0, "--pink");
+        addPulse("api", "metrics", 520, "--amber");
+        addPulse("metrics", "questdb", 1050, "--pink", () => { qdbFlushed += ramRows; ramRows = 0; });
+        addPulse("metrics", "questdb", 1200, "--pink");
+        addPulse("metrics", "questdb", 1350, "--pink");
+      }
+    }
+
+    function drawBox(ctx, n, extraSub) {
+      ctx.fillStyle = cv("--card", "#161b22");
+      ctx.strokeStyle = cv(n.color, "#3b82f6");
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect(n.x - n.w / 2, n.y - n.h / 2, n.w, n.h, 7);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = cv("--fg", "#e6edf3");
+      ctx.font = "600 12px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(n.label, n.x, n.y - (n.h > 70 ? 14 : 5));
+
+      ctx.fillStyle = cv("--muted", "#8b949e");
+      ctx.font = "400 12px system-ui, sans-serif";
+      (extraSub || n.sub).split("\n").forEach((ln, idx) => {
+        ctx.fillText(ln, n.x, n.y + (n.h > 70 ? 6 : 12) + idx * 15);
+      });
+    }
+
+    function drawEdge(ctx, a, b, dashed) {
+      ctx.save();
+      ctx.strokeStyle = cv("--border", "#30363d");
+      ctx.lineWidth = 1.6;
+      if (dashed) ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function renderFlow(now) {
+      const c = document.getElementById("flowCanvas");
+      const ctx = c.getContext("2d");
+      ctx.clearRect(0, 0, c.width, c.height);
+
+      ctx.save();
+      ctx.strokeStyle = cv("--border", "#30363d");
+      ctx.setLineDash([5, 4]);
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(184, 14, 658, 226, 10);
+      ctx.stroke();
+      ctx.fillStyle = cv("--muted", "#8b949e");
+      ctx.font = "600 12px ui-monospace, monospace";
+      ctx.textAlign = "left";
+      ctx.fillText("docker-compose.yml (mockx-net: mockx:local + questdb/questdb:9.4.3)", 198, 32);
+      ctx.restore();
+
+      drawEdge(ctx, NODES.clients, NODES.gateway, false);
+      drawEdge(ctx, NODES.clients, NODES.api, false);
+      drawEdge(ctx, NODES.clients, NODES.feeds, false);
+      drawEdge(ctx, NODES.gateway, NODES.core, false);
+      drawEdge(ctx, NODES.api, NODES.core, false);
+      drawEdge(ctx, NODES.feeds, NODES.core, false);
+      drawEdge(ctx, NODES.core, NODES.metrics, true);
+      drawEdge(ctx, NODES.metrics, NODES.questdb, true);
+
+      drawBox(ctx, NODES.clients);
+      drawBox(ctx, NODES.gateway);
+      drawBox(ctx, NODES.api);
+      drawBox(ctx, NODES.feeds);
+      drawBox(ctx, NODES.core);
+      drawBox(ctx, NODES.metrics, `RAM: ${ramRows} rows`);
+      drawBox(ctx, NODES.questdb, `Flushed: ${qdbFlushed} rows`);
+
+      pulses.forEach(p => {
+        if (now < p.start) return;
+        const t = (now - p.start) / p.dur;
+        if (t >= 1) {
+          if (!p.done) { p.done = true; if (p.onArrive) p.onArrive(); }
+          return;
+        }
+        ctx.fillStyle = cv(p.colorVar, "#22c55e");
+        ctx.beginPath();
+        ctx.arc(p.from.x + (p.to.x - p.from.x) * t, p.from.y + (p.to.y - p.from.y) * t, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      pulses = pulses.filter(p => !p.done);
+    }
+
+    function loopFlow() {
+      if (raf) cancelAnimationFrame(raf);
+      function frame(ts) {
+        if (tab !== "flow") return;
+        renderFlow(ts);
+        raf = requestAnimationFrame(frame);
+      }
+      raf = requestAnimationFrame(frame);
+    }
+
+    spawnBurst();
+    requestAnimationFrame(drawPipeline);
+  </script>
+</body>
+</html>
