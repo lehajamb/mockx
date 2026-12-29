@@ -147,6 +147,9 @@ class MockExchange:
             self.recorder.on_order_arrived(int(data["order_id"]))
 
     def _on_command_process(self, data: Dict[str, Any]) -> None:
+        if data.get("kind") == "parse_reject" and self.fix_gateway is not None:
+            self.fix_gateway.application.process_parse_reject(data)
+            return
         oid = int(data["order_id"]) if data.get("kind") == "new" and "order_id" in data else None
         if oid is not None:
             self.recorder.on_order_processing_start(oid)
