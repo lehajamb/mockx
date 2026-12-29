@@ -6,7 +6,7 @@ from bisect import bisect_left, insort
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
 from enum import Enum
 from typing import Any, Dict, Iterator, Literal, Optional
 
@@ -67,7 +67,29 @@ def parse_decimal(value: Any, field_name: str = "value") -> Decimal:
 
 
 def _decimal_scale(value: Decimal) -> int:
-    return max(0, -int(value.normalize().as_tuple().exponent))
+    with localcontext() as ctx:
+        ctx.prec = max(ctx.prec, len(value.as_tuple().digits))
+        return max(0, -int(value.normalize().as_tuple().exponent))
+
+
+def _grid_units(value: Any, step: Decimal, field: str, step_name: str) -> int:
+    dec = parse_decimal(value, field)
+    if dec <= 0:
+        raise ValueError(f"{field.capitalize()} must be positive, got {value!r}")
+    # Decimal division and multiplication may both round to an apparent multiple.
+    num, den = dec.as_integer_ratio()
+    step_num, step_den = step.as_integer_ratio()
+    units, remainder = divmod(num * step_den, den * step_num)
+    if remainder:
+        raise ValueError(f"{field.capitalize()} {dec} is not an exact multiple of {step_name} {step}")
+    return units
+
+
+def _scaled_value(units: int, step: Decimal) -> Decimal:
+    count = Decimal(units)
+    with localcontext() as ctx:
+        ctx.prec = max(ctx.prec, len(count.as_tuple().digits) + len(step.as_tuple().digits))
+        return count * step
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,28 +129,16 @@ class Instrument:
         return cls(symbol.strip(), ts, ls, p_prec, q_prec)
 
     def price_to_ticks(self, value: Any) -> int:
-        dec = parse_decimal(value, "price")
-        if dec <= 0:
-            raise ValueError(f"Price must be positive, got {value!r}")
-        ticks = int((dec / self.tick_size).to_integral_value())
-        if Decimal(ticks) * self.tick_size != dec:
-            raise ValueError(f"Price {dec} is not an exact multiple of tick_size {self.tick_size}")
-        return ticks
+        return _grid_units(value, self.tick_size, "price", "tick_size")
 
     def qty_to_lots(self, value: Any) -> int:
-        dec = parse_decimal(value, "quantity")
-        if dec <= 0:
-            raise ValueError(f"Quantity must be positive, got {value!r}")
-        lots = int((dec / self.lot_size).to_integral_value())
-        if Decimal(lots) * self.lot_size != dec:
-            raise ValueError(f"Quantity {dec} is not an exact multiple of lot_size {self.lot_size}")
-        return lots
+        return _grid_units(value, self.lot_size, "quantity", "lot_size")
 
     def ticks_to_decimal(self, ticks: int) -> Decimal:
-        return Decimal(ticks) * self.tick_size
+        return _scaled_value(ticks, self.tick_size)
 
     def lots_to_decimal(self, lots: int) -> Decimal:
-        return Decimal(lots) * self.lot_size
+        return _scaled_value(lots, self.lot_size)
 
     def format_price(self, ticks: int) -> str:
         return f"{self.ticks_to_decimal(ticks):.{self.price_display_precision}f}"
@@ -139,10 +149,13 @@ class Instrument:
     def format_avg_price(self, filled_notional_tick_lots: int, cum_qty_lots: int) -> str:
         if cum_qty_lots <= 0:
             return f"{Decimal(0):.{self.price_display_precision}f}"
-        avg = (Decimal(filled_notional_tick_lots) * self.tick_size) / Decimal(cum_qty_lots)
+        total = self.ticks_to_decimal(filled_notional_tick_lots)
         max_prec = max(self.price_display_precision, 8)
-        rounded = avg.quantize(Decimal(1).scaleb(-max_prec))
-        text = f"{rounded:.{max_prec}f}".rstrip("0")
+        with localcontext() as ctx:
+            # Keep two guard digits beyond the scaled numerator before rounding the average.
+            ctx.prec = max(ctx.prec, total.adjusted() + 1 + max_prec + 2)
+            avg = total / Decimal(cum_qty_lots)
+            text = f"{avg:.{max_prec}f}".rstrip("0")
         if "." in text:
             whole, frac = text.split(".", 1)
             frac = frac.ljust(self.price_display_precision, "0")

@@ -13,10 +13,17 @@ from .latency import LatencyScheduler
 from .models import (
     TERMINAL_STATUSES, BookAction, BookEvent, ExecType, ExecutionParams, ExecutionReport,
     Instrument, MarketDataSnapshot, Order, OrderBook, OrderCancelReject, OrderStatus,
-    OrderType, Side, TimeInForce, Trade,
+    OrderType, Side, TimeInForce, Trade, parse_decimal,
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _seed_count(row: Dict[str, Any], field: str) -> int:
+    value = parse_decimal(row[field], field)
+    if value <= 0 or value != value.to_integral_value():
+        raise ValueError(f"{field} must be a positive integer")
+    return int(value)
 
 
 class MatchingEngine:
@@ -77,7 +84,11 @@ class MatchingEngine:
         if not path.is_file():
             raise FileNotFoundError(f"initial_orders_file not found: {path_str}")
         raw = path.read_text(encoding="utf-8")
-        payload = json.loads(raw) if path.suffix.lower() == ".json" else yaml.safe_load(raw)
+        # Keep numeric literals intact until the instrument or integer-grid check.
+        if path.suffix.lower() == ".json":
+            payload = json.loads(raw, parse_float=str)
+        else:
+            payload = yaml.load(raw, Loader=yaml.BaseLoader)
         rows = payload.get("orders", []) if isinstance(payload, dict) else payload
         if not isinstance(rows, list):
             raise ValueError("initial_orders_file must contain a list of order mappings")
@@ -91,8 +102,8 @@ class MatchingEngine:
             if inst is None:
                 raise ValueError(f"Seed row #{idx} references unknown symbol {symbol!r}")
             side = Side(str(row["side"]).upper())
-            price_ticks = int(row["price_ticks"]) if "price_ticks" in row else inst.price_to_ticks(row["price"])
-            qty_lots = int(row["qty_lots"]) if "qty_lots" in row else inst.qty_to_lots(row["qty"])
+            price_ticks = _seed_count(row, "price_ticks") if "price_ticks" in row else inst.price_to_ticks(row["price"])
+            qty_lots = _seed_count(row, "qty_lots") if "qty_lots" in row else inst.qty_to_lots(row["qty"])
             session_id = str(row.get("session_id", "SEED"))
             session_alias = str(row.get("session_alias", "seed"))
             participant_id = str(row.get("participant_id", session_alias))

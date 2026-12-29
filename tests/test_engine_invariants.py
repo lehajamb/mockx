@@ -113,6 +113,19 @@ def test_instrument_exact_decimal_boundaries_and_order_purity():
     assert not hasattr(order, "displayed_order_ref")
 
 
+@pytest.mark.parametrize("places", [28, 29])
+def test_high_precision_grid_rejects_rounded_multiples_and_round_trips_exact_values(places):
+    step = "0." + "3" * places
+    inst = Instrument.from_config("X", tick_size=step, lot_size=step)
+    nine_steps = "2." + "9" * (places - 1) + "7"
+    for convert, display in [(inst.price_to_ticks, inst.format_price), (inst.qty_to_lots, inst.format_qty)]:
+        with pytest.raises(ValueError, match="not an exact multiple"):
+            convert("3")
+        assert convert(nine_steps) == 9
+        assert display(9) == nine_steps
+    assert inst.format_avg_price(18, 2) == nine_steps
+
+
 @pytest.mark.asyncio
 async def test_per_fill_frozen_reports_and_atomic_book_levels():
     engine, scheduler, reports, _, _ = make_engine(network_ms=10, engine_ms=5)
@@ -534,6 +547,27 @@ async def test_self_trade_prevention_cancels_both():
         ("passive-sell", ExecType.CANCELED, OrderStatus.CANCELLED),
         ("agg-buy", ExecType.CANCELED, OrderStatus.CANCELLED),
     ]
+
+
+@pytest.mark.parametrize("field", ["price_ticks", "qty_lots"])
+def test_seed_rejects_fractional_grid_counts(tmp_path: Path, field):
+    row = {"symbol": "BTC-USDT", "side": "BUY", "price_ticks": 100, "qty_lots": 2}
+    row[field] += 0.75
+    seed = tmp_path / "seed.json"
+    seed.write_text(json.dumps([row]), encoding="utf-8")
+    with pytest.raises(ValueError, match=field):
+        make_engine(initial_orders_file=str(seed))
+
+
+@pytest.mark.parametrize("suffix", [".json", ".yml"])
+def test_seed_count_is_validated_before_float_rounding(tmp_path, suffix):
+    seed = tmp_path / ("seed" + suffix)
+    seed.write_text(
+        '[{"symbol":"BTC-USDT","side":"BUY","price_ticks":100,"qty_lots":2.00000000000000001}]',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="qty_lots"):
+        make_engine(initial_orders_file=str(seed))
 
 
 @pytest.mark.asyncio
