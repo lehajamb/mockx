@@ -146,11 +146,13 @@ class Instrument:
     def format_qty(self, lots: int) -> str:
         return f"{self.lots_to_decimal(lots):.{self.quantity_display_precision}f}"
 
-    def format_avg_price(self, filled_notional_tick_lots: int, cum_qty_lots: int) -> str:
+    def format_avg_price(
+        self, filled_notional_tick_lots: int, cum_qty_lots: int, *, extra_places: int = 0,
+    ) -> str:
         if cum_qty_lots <= 0:
             return f"{Decimal(0):.{self.price_display_precision}f}"
         total = self.ticks_to_decimal(filled_notional_tick_lots)
-        max_prec = max(self.price_display_precision, 8)
+        max_prec = max(self.price_display_precision + extra_places, 8)
         with localcontext() as ctx:
             # Keep two guard digits beyond the scaled numerator before rounding the average.
             ctx.prec = max(ctx.prec, total.adjusted() + 1 + max_prec + 2)

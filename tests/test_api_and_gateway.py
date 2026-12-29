@@ -22,6 +22,20 @@ def _free_tcp_port() -> int:
         return int(s.getsockname()[1])
 
 
+@pytest.mark.parametrize("symbols", [["MÜNICH-01"], ["Δ", "Σ"]])
+def test_rest_only_venue_accepts_unicode_symbols_requiring_itch_aliases(symbols):
+    ex = MockExchange({
+        "symbols": symbols,
+        "feeds": {"itch": {"enabled": False}, "glimpse": {"enabled": False}},
+    })
+    with TestClient(ex.app) as client:
+        directory = client.get("/symbols").json()
+        assert directory["symbols"] == symbols
+        aliases = {directory["instruments"][sym]["itch_symbol"] for sym in symbols}
+        assert len(aliases) == len(symbols)
+        assert all(alias.isascii() and len(alias) == 8 for alias in aliases)
+
+
 def test_rest_lifecycle_stats_and_websocket():
     config = {
         "exchange_name": "MockX-Test",

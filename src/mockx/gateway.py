@@ -29,6 +29,11 @@ TIF_TO_FIX = {TimeInForce.GTC: "1", TimeInForce.IOC: "3"}
 FIX_TO_TIF = {"0": TimeInForce.GTC, "1": TimeInForce.GTC, "3": TimeInForce.IOC}
 
 
+def _has_order_id(value: Optional[str]) -> bool:
+    """Check for a nonblank ID without normalizing the client's identifier."""
+    return bool(value and value.strip())
+
+
 def _format_fix_utc(ts: datetime) -> str:
     utc = ts.astimezone(timezone.utc) if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
     return utc.strftime("%Y%m%d-%H:%M:%S.%f")[:-3]
@@ -133,15 +138,17 @@ class FIXApplication(fix.Application):
 
     def _parse_new_order(self, message: Any, session_key: str, session_alias: str, participant_id: str) -> None:
         cl_ord_id = self._opt_field(message, 11)
-        symbol = self._opt_field(message, 55) or "UNKNOWN"
+        symbol = self._opt_field(message, 55)
         side_raw = self._opt_field(message, 54) or "1"
         qty_raw = self._opt_field(message, 38) or "0"
         ord_type_raw = self._opt_field(message, 40) or "2"
         price_raw = self._opt_field(message, 44)
         tif_raw = self._opt_field(message, 59) or "1"
         try:
-            if not cl_ord_id or not cl_ord_id.strip():
+            if not _has_order_id(cl_ord_id):
                 raise ValueError("Missing ClOrdID (11)")
+            if not symbol:
+                raise ValueError("UNKNOWN_SYMBOL: Missing Symbol (55)")
             inst = self.engine.instruments.get(symbol)
             if inst is None:
                 raise ValueError(f"UNKNOWN_SYMBOL: Unknown symbol {symbol}")
@@ -163,18 +170,19 @@ class FIXApplication(fix.Application):
         except Exception as exc:
             self._dispatch({
                 "action": "reject_new", "session_id": session_key, "session_alias": session_alias,
-                "cl_ord_id": cl_ord_id or "UNKNOWN",
-                "symbol": symbol, "side": FIX_TO_SIDE.get(side_raw, Side.BUY),
-                "order_type": FIX_TO_ORD_TYPE.get(ord_type_raw, OrderType.LIMIT),
-                "tif": FIX_TO_TIF.get(tif_raw, TimeInForce.GTC),
-                "qty_raw": qty_raw, "price_raw": price_raw, "text": str(exc),
+                "cl_ord_id": cl_ord_id, "text": str(exc),
+                # Echo the submitted FIX values even when the engine has no matching enum.
+                "fields": {
+                    55: symbol, 48: self._opt_field(message, 48), 22: self._opt_field(message, 22),
+                    54: side_raw, 40: ord_type_raw, 59: tif_raw, 38: qty_raw,
+                },
             })
 
     def _parse_cancel(self, message: Any, session_key: str, session_alias: str, participant_id: str) -> None:
         cl_ord_id, orig_cl_ord_id = self._opt_field(message, 11), self._opt_field(message, 41)
         symbol, side_raw = self._opt_field(message, 55), self._opt_field(message, 54)
         try:
-            if not cl_ord_id or not orig_cl_ord_id:
+            if not _has_order_id(cl_ord_id) or not _has_order_id(orig_cl_ord_id):
                 raise ValueError("Cancel requires ClOrdID (11) and OrigClOrdID (41)")
             side = FIX_TO_SIDE[side_raw] if side_raw is not None else None
             self._dispatch({
@@ -185,7 +193,7 @@ class FIXApplication(fix.Application):
         except Exception as exc:
             self._dispatch({
                 "action": "reject_cancel", "session_id": session_key, "session_alias": session_alias,
-                "cl_ord_id": cl_ord_id or "UNKNOWN", "orig_cl_ord_id": orig_cl_ord_id,
+                "cl_ord_id": cl_ord_id, "orig_cl_ord_id": orig_cl_ord_id,
                 "response_to": "1", "text": str(exc),
             })
 
@@ -196,7 +204,7 @@ class FIXApplication(fix.Application):
         qty_raw, price_raw = self._opt_field(message, 38), self._opt_field(message, 44)
         tif_raw = self._opt_field(message, 59) or "1"
         try:
-            if not cl_ord_id or not orig_cl_ord_id:
+            if not _has_order_id(cl_ord_id) or not _has_order_id(orig_cl_ord_id):
                 raise ValueError("Replace requires ClOrdID (11) and OrigClOrdID (41)")
             inst = self.engine.instruments.get(symbol)
             if inst is None:
@@ -215,7 +223,7 @@ class FIXApplication(fix.Application):
         except Exception as exc:
             self._dispatch({
                 "action": "reject_cancel", "session_id": session_key, "session_alias": session_alias,
-                "cl_ord_id": cl_ord_id or "UNKNOWN", "orig_cl_ord_id": orig_cl_ord_id,
+                "cl_ord_id": cl_ord_id, "orig_cl_ord_id": orig_cl_ord_id,
                 "response_to": "2", "text": str(exc),
             })
 
@@ -256,9 +264,15 @@ class FIXApplication(fix.Application):
     def process_parse_reject(self, cmd: Dict[str, Any]) -> None:
         """Snapshot order state and assign execution IDs in command processing order."""
         now = self.engine.scheduler.current_time
+        cl_ord_id = cmd["cl_ord_id"]
+        duplicate = _has_order_id(cl_ord_id) and not self.engine.claim_cl_ord_id(
+            cmd["session_id"], cl_ord_id
+        )
+        text = f"Duplicate ClOrdID: {cl_ord_id}" if duplicate else cmd["text"]
         if cmd["action"] == "reject_new":
             payload = {
                 **cmd, "kind": "reject_new", "timestamp": now,
+                "text": text, "reason": 6 if duplicate else (1 if text.startswith("UNKNOWN_SYMBOL") else 99),
                 "exec_id": f"EX{self.engine.next_exec_seq:08d}",
             }
             self.engine.next_exec_seq += 1
@@ -267,10 +281,10 @@ class FIXApplication(fix.Application):
             order = self.engine.orders.get(order_id) if order_id is not None else None
             reject = OrderCancelReject(
                 session_id=cmd["session_id"], session_alias=cmd["session_alias"],
-                cl_ord_id=cmd["cl_ord_id"], orig_cl_ord_id=cmd["orig_cl_ord_id"] or "UNKNOWN",
+                cl_ord_id=cl_ord_id or "UNKNOWN", orig_cl_ord_id=cmd["orig_cl_ord_id"] or "UNKNOWN",
                 order_id=order_id, ord_status=order.status if order else OrderStatus.REJECTED,
                 response_to="2" if cmd["response_to"] == "2" else "1",
-                cxl_rej_reason=99, text=cmd["text"], timestamp=now,
+                cxl_rej_reason=6 if duplicate else 99, text=text, timestamp=now,
             )
             payload = {"kind": "cancel_reject", "reject": reject}
         self.engine.scheduler.schedule_outbound(payload, self.engine.exec_params.network_latency_ms)
@@ -329,14 +343,15 @@ class FIXApplication(fix.Application):
         msg = fix.Message()
         msg.getHeader().setField(fix.MsgType(fix.MsgType_ExecutionReport))
         for tag, val in (
-            (37, "NONE"), (11, cmd["cl_ord_id"]), (17, cmd["exec_id"]), (150, "8"), (39, "8"),
-            (55, cmd["symbol"]), (54, SIDE_TO_FIX[cmd["side"]]),
-            (40, ORD_TYPE_TO_FIX[cmd["order_type"]]), (59, TIF_TO_FIX[cmd["tif"]]),
-            (38, str(cmd.get("qty_raw") or "0")), (151, "0"), (14, "0"), (6, "0"),
+            (37, "NONE"), (11, cmd["cl_ord_id"] or "UNKNOWN"), (17, cmd["exec_id"]), (150, "8"), (39, "8"),
+            (151, "0"), (14, "0"), (6, "0"),
             (58, cmd["text"]), (60, _format_fix_utc(cmd["timestamp"])),
         ):
             msg.setField(fix.StringField(tag, val))
-        msg.setField(fix.IntField(103, 1 if cmd["text"].startswith("UNKNOWN_SYMBOL") else 99))
+        for tag, val in cmd["fields"].items():
+            if val:
+                msg.setField(fix.StringField(tag, val))
+        msg.setField(fix.IntField(103, cmd["reason"]))
         fix.Session.sendToTarget(msg, session_obj)
 
     def send_cancel_reject(self, reject: OrderCancelReject) -> None:

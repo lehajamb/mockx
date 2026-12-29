@@ -70,7 +70,7 @@
     <div class="container">
         <h1>{{ symbol }} Order Book</h1>
         <div class="stats">
-            <span class="spread">Spread: <span id="spread">-</span></span>
+            <span class="spread">Spread: <span id="spread">{{ spread if spread else '-' }}</span></span>
             <span class="mid-price">Mid: <span id="mid-price">{{ mid_price if mid_price else '-' }}</span></span>
             <span>Best Bid: <span id="best-bid">{{ best_bid if best_bid else '-' }}</span></span>
             <span>Best Ask: <span id="best-ask">{{ best_ask if best_ask else '-' }}</span></span>
@@ -146,18 +146,7 @@
             document.getElementById('best-bid').textContent = bestBid ?? '-';
             document.getElementById('best-ask').textContent = bestAsk ?? '-';
             document.getElementById('mid-price').textContent = data.mid_price ?? '-';
-            if (bestBid !== null && bestAsk !== null) {
-                const bidNum = Number.parseFloat(bestBid);
-                const askNum = Number.parseFloat(bestAsk);
-                const decimals = Math.max(
-                    (String(bestBid).split('.')[1] || '').length,
-                    (String(bestAsk).split('.')[1] || '').length,
-                    2
-                );
-                document.getElementById('spread').textContent = (askNum - bidNum).toFixed(decimals);
-            } else {
-                document.getElementById('spread').textContent = '-';
-            }
+            document.getElementById('spread').textContent = data.spread ?? '-';
             const seq = data.sequence !== undefined ? ` · Seq ${data.sequence}` : '';
             document.getElementById('timestamp').textContent =
                 `Last Update: ${data.timestamp || new Date().toISOString()}${seq}`;

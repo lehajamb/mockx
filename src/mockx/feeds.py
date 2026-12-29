@@ -68,7 +68,7 @@ def allocate_itch_stock_map(symbols: Iterable[str]) -> Tuple[Dict[str, int], Dic
         # Preserve ordinary aliases. A prefix has only 4096 possible hex suffixes.
         attempts = 0 if prefix in saturated else 16 * 4096
         for salt in range(attempts):
-            digest = hashlib.sha1(f"{symbol}:{salt}".encode("ascii")).hexdigest().upper()
+            digest = hashlib.sha1(f"{symbol}:{salt}".encode("utf-8")).hexdigest().upper()
             alias = f"{prefix}#{digest[:3]}".encode("ascii")
             if alias not in used:
                 break

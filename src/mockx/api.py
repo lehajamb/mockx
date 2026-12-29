@@ -51,12 +51,19 @@ def _format_depth(
 ) -> Dict[str, Any]:
     bid_rows = [_format_level(inst, lvl) for lvl in bids]
     ask_rows = [_format_level(inst, lvl) for lvl in asks]
+    mid_price = spread = None
+    if bids and asks:
+        bid, ask = bids[0].price_ticks, asks[0].price_ticks
+        # A half tick can require one more decimal place than either quote.
+        mid_price = inst.format_avg_price(bid + ask, 2, extra_places=1)
+        spread = f"{inst.ticks_to_decimal(ask - bid):.{max(2, inst.price_display_precision)}f}"
     return {
         "bids": bid_rows,
         "asks": ask_rows,
         "best_bid": bid_rows[0]["price"] if bids else None,
         "best_ask": ask_rows[0]["price"] if asks else None,
-        "mid_price": inst.format_avg_price(bids[0].price_ticks + asks[0].price_ticks, 2) if bids and asks else None,
+        "mid_price": mid_price,
+        "spread": spread,
     }
 
 
@@ -198,6 +205,7 @@ class ExchangeAPI:
                     "best_bid": payload["best_bid"],
                     "best_ask": payload["best_ask"],
                     "mid_price": payload["mid_price"],
+                    "spread": payload["spread"],
                 },
             )
 
