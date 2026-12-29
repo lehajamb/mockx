@@ -446,6 +446,53 @@ async def test_cancel_replace_35g_priority_retention_and_loss():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("price", ["100", "99"])
+async def test_replace_reducing_to_cumulative_fills_is_terminal_even_when_repriced(price):
+    engine, scheduler, reports, rejects, _ = make_engine()
+    inst = engine.instruments["BTC-USDT"]
+    oid = engine.submit_order(new_order(inst, "bid", Side.BUY, "10", "100"))
+    engine.submit_order(new_order(inst, "ask", Side.SELL, "4", "100", session_id="S2", participant_id="p2"))
+    await scheduler.run_until_idle()
+    assert engine.orders[oid].status == OrderStatus.PARTIAL
+
+    engine.submit_replace(
+        session_id="S1", session_alias="client1", participant_id="p1", cl_ord_id="R", orig_cl_ord_id="bid",
+        symbol=inst.symbol, side=Side.BUY, order_type=OrderType.LIMIT,
+        qty_lots=inst.qty_to_lots("4"), price_ticks=inst.price_to_ticks(price),
+    )
+    await scheduler.run_until_idle()
+    report = reports[-1]
+    assert report.exec_type == ExecType.REPLACED
+    assert report.cum_qty_lots == report.order_qty_lots == inst.qty_to_lots("4")
+    assert report.leaves_qty_lots == 0
+    assert not engine.books[inst.symbol].is_resting(oid)
+    assert report.ord_status == engine.orders[oid].status == OrderStatus.FILLED
+
+    engine.submit_cancel(
+        session_id="S1", session_alias="client1", participant_id="p1", cl_ord_id="C", orig_cl_ord_id="R"
+    )
+    await scheduler.run_until_idle()
+    assert rejects[-1].ord_status == OrderStatus.FILLED
+
+
+@pytest.mark.asyncio
+async def test_replace_changing_side_rejects_as_other_not_broker_credit():
+    engine, scheduler, _, rejects, _ = make_engine()
+    inst = engine.instruments["BTC-USDT"]
+    oid = engine.submit_order(new_order(inst, "bid", Side.BUY, "1", "100"))
+    await scheduler.run_until_idle()
+    engine.submit_replace(
+        session_id="S1", session_alias="client1", participant_id="p1", cl_ord_id="R", orig_cl_ord_id="bid",
+        symbol=inst.symbol, side=Side.SELL, order_type=OrderType.LIMIT,
+        qty_lots=inst.qty_to_lots("1"), price_ticks=inst.price_to_ticks("100"),
+    )
+    await scheduler.run_until_idle()
+    assert [(r.order_id, r.response_to, r.cxl_rej_reason) for r in rejects] == [(oid, "2", 99)]
+    assert engine.orders[oid].cl_ord_id == "bid"
+    assert engine.books[inst.symbol].is_resting(oid)
+
+
+@pytest.mark.asyncio
 async def test_self_trade_prevention_cancels_both():
     engine, scheduler, reports, _, book_events = make_engine(network_ms=0, engine_ms=1)
     inst = engine.instruments["BTC-USDT"]

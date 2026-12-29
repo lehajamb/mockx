@@ -354,7 +354,7 @@ class MatchingEngine:
             or not isinstance(new_price_ticks, int) or new_price_ticks <= 0
         ):
             return self._emit_cancel_reject(
-                session_id, session_alias, cl_ord_id, orig_cl_ord_id, order, "2", 2,
+                session_id, session_alias, cl_ord_id, orig_cl_ord_id, order, "2", 99,
                 "Replacement cannot alter immutable fields or use non-positive price/qty",
             )
 
@@ -365,9 +365,9 @@ class MatchingEngine:
         retains_priority = (new_price_ticks == old_price_ticks and effective_qty_lots <= old_qty_lots)
         changed = (effective_qty_lots != old_qty_lots or new_price_ticks != old_price_ticks)
 
-        if retains_priority:
+        if retains_priority or effective_qty_lots == order.filled_qty_lots:
             reduced = old_qty_lots - effective_qty_lots
-            order.qty_lots = effective_qty_lots
+            order.qty_lots, order.price_ticks = effective_qty_lots, new_price_ticks
             order.orig_cl_ord_id, order.cl_ord_id = old_cl_ord_id, cl_ord_id
             order.version += 1
             self.cl_ord_index[req_key] = order.id
