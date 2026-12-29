@@ -13,17 +13,21 @@ import pytest
 from mockx.engine import MatchingEngine
 from mockx.feeds import (
     FeedService,
+    MOLD_EOS_COUNT,
     SOUP_END_SESSION,
     SOUP_LOGIN_ACCEPTED,
     SOUP_LOGIN_REJECTED,
     SOUP_LOGIN_REQUEST,
     SOUP_SEQUENCED_DATA,
+    allocate_itch_stock_map,
+    price_to_itch4,
     read_soup_packet,
     soup_packet,
 )
 from mockx.latency import EPOCH_UTC, LatencyScheduler
 from mockx.models import (
     ExecutionParams,
+    ExecType,
     Instrument,
     Order,
     OrderType,
@@ -154,6 +158,104 @@ def build_login_packet(
     )
     assert len(payload) == 51
     return soup_packet(SOUP_LOGIN_REQUEST, payload)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize("price, lots", [("429496.73", 1), ("100", 2**32)])
+async def test_itch_field_overflow_does_not_interrupt_matching(enabled, price, lots, monkeypatch):
+    inst = Instrument.from_config("BTC-USDT", tick_size="0.01", lot_size="0.0001")
+    scheduler = LatencyScheduler(mode="external")
+    engine = MatchingEngine(
+        ExecutionParams(network_latency_ms=2, engine_latency_ms=1, rand_seed=42),
+        scheduler, {inst.symbol: inst},
+    )
+    feeds = FeedService(
+        engine.instruments, itch_config={"enabled": enabled}, glimpse_config={"enabled": enabled}
+    )
+    packets, reports = [], []
+    monkeypatch.setattr(feeds, "_send_packet", packets.append)
+    engine.on_book_event = feeds.on_book_event
+    scheduler.register_handler("outbound_report", lambda data: reports.append(data["report"]))
+    feeds.begin_session(1, EPOCH_UTC)
+
+    def submit(cid, side, qty):
+        engine.submit_order(Order(
+            id=0, cl_ord_id=cid, session_id=cid, session_alias=cid, participant_id=cid,
+            symbol=inst.symbol, side=side, order_type=OrderType.LIMIT, tif=TimeInForce.GTC,
+            qty_lots=qty, price_ticks=inst.price_to_ticks(price), ts_submitted=scheduler.current_time,
+        ))
+
+    submit("maker", Side.BUY, lots)
+    await scheduler.run_until_idle()
+    assert [r.exec_type for r in reports] == [ExecType.NEW]
+    assert reports[0].leaves_qty_lots == lots
+    assert not feeds.session_active
+    if enabled:
+        assert struct.unpack(">H", packets[-1][18:20])[0] == MOLD_EOS_COUNT
+    else:
+        assert not packets
+
+    submit("taker", Side.SELL, 1)
+    await scheduler.run_until_idle()
+    assert [(r.cl_ord_id, r.last_qty_lots) for r in reports[1:]] == [("maker", 1), ("taker", 1)]
+    feeds.begin_session(2, scheduler.current_time)
+    assert feeds.session_active == enabled
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rotate", [True, False])
+async def test_glimpse_rejects_session_that_changed_while_waiting_for_snapshot(rotate):
+    waiting, resume = asyncio.Event(), asyncio.Event()
+
+    async def snapshot_provider():
+        waiting.set()
+        await resume.wait()
+        return feeds.build_glimpse_cut({}, EPOCH_UTC)
+
+    feeds = FeedService(
+        {}, itch_config={"enabled": False}, glimpse_config={"host": "127.0.0.1", "port": 0},
+        snapshot_provider=snapshot_provider,
+    )
+    await feeds.start_listeners()
+    feeds.begin_session(1, EPOCH_UTC)
+    try:
+        reader, writer = await asyncio.open_connection("127.0.0.1", feeds.glimpse_port)
+        try:
+            writer.write(build_login_packet("glimps", "glimpsepw", session=feeds.session_name))
+            await writer.drain()
+            await asyncio.wait_for(waiting.wait(), timeout=2)
+            if rotate:
+                feeds.begin_session(2, EPOCH_UTC)
+            else:
+                feeds.end_session(EPOCH_UTC)
+            resume.set()
+            assert await asyncio.wait_for(read_soup_packet(reader), timeout=2) == (SOUP_LOGIN_REJECTED, b"S")
+        finally:
+            writer.close()
+            await writer.wait_closed()
+    finally:
+        await feeds.stop_listeners()
+
+
+def test_itch_does_not_round_a_high_precision_price_onto_its_grid():
+    inst = Instrument.from_config("X", tick_size="0." + "3" * 28)
+    # Nine ticks are strictly less than 3.0000, even though Decimal may round them up.
+    with pytest.raises(ValueError, match="ITCH Price"):
+        price_to_itch4(9, inst.tick_size)
+
+
+def test_itch_aliases_remain_unique_when_one_option_prefix_is_full():
+    options = [f"O:AAPL270319C{n:08d}" for n in range(4097)]
+    symbols = ["#0000001", *options]
+    locates, stocks = allocate_itch_stock_map(symbols)
+    assert locates[options[-1]] == len(symbols)
+    assert stocks["#0000001"] == b"#0000001"
+    assert stocks[options[0]] == b"O:AA#C37"
+    assert stocks[options[-2]] == b"O:AA#CCC"
+    assert len(set(stocks.values())) == len(symbols)
+    assert all(len(stock) == 8 for stock in stocks.values())
+    assert allocate_itch_stock_map(symbols) == (locates, stocks)
 
 
 @pytest.mark.asyncio
