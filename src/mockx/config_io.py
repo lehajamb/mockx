@@ -12,12 +12,16 @@ class _ConfigLoader(yaml.SafeLoader):
     """Keep normal YAML types, including booleans, but read decimals exactly."""
 
 
-def _read_decimal(loader: yaml.SafeLoader, node: yaml.ScalarNode) -> Decimal | float:
+def _read_decimal(loader: yaml.SafeLoader, node: yaml.ScalarNode) -> Decimal:
+    value = loader.construct_scalar(node)
+    location = f"line {node.start_mark.line + 1}, column {node.start_mark.column + 1}"
+    # PyYAML converts base-60 components to binary floats before grid validation.
+    if ":" in value:
+        raise ValueError(f"Unsupported YAML base-60 float {value!r} at {location}. Use decimal notation.")
     try:
-        return Decimal(loader.construct_scalar(node))
-    except InvalidOperation:
-        # YAML also recognizes non-decimal floats such as .inf and .nan.
-        return loader.construct_yaml_float(node)
+        return Decimal(value)
+    except InvalidOperation as exc:
+        raise ValueError(f"Invalid YAML decimal {value!r} at {location}") from exc
 
 
 _ConfigLoader.add_constructor("tag:yaml.org,2002:float", _read_decimal)
