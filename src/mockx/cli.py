@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 import os
 from pathlib import Path
 import sys
 from typing import Any, Dict
 
-import yaml
-
+from .config_io import load_data_file
 from .main import MockExchange
 
 
@@ -31,8 +29,7 @@ def load_config(config_path: str) -> Dict[str, Any]:
     if not path.is_file():
         raise FileNotFoundError(f"Configuration file not found: {config_path}")
 
-    raw = path.read_text(encoding="utf-8")
-    config = json.loads(raw) if path.suffix.lower() == ".json" else yaml.safe_load(raw)
+    config = load_data_file(path)
     if not isinstance(config, dict):
         raise ValueError("Configuration root must be a mapping")
 

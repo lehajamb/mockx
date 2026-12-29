@@ -11,7 +11,7 @@ from mockx.main import MockExchange
 def venue(monkeypatch):
     exchange = MockExchange(
         {
-            "instruments": {"X": {"tick_size": "0.01", "lot_size": "1"}},
+            "instruments": {symbol: {"tick_size": "0.01", "lot_size": "1"} for symbol in ("X", "UNKNOWN")},
             "scheduler": {"mode": "external"},
             "latency": {"network_ms": 20, "engine_ms": 5, "session_delays": {"CLIENT1": 3}},
             "fix": {"enabled": True},
@@ -20,11 +20,10 @@ def venue(monkeypatch):
         fix_cfg=str(Path(__file__).resolve().parents[1] / "configs" / "fix.cfg"),
     )
     app = exchange.fix_gateway.application
-    session = fix.SessionID("FIX.4.4", "MOCKX", "CLIENT1")
     sent = []
     monkeypatch.setattr(fix.Session, "sendToTarget", lambda msg, sid: sent.append(msg))
 
-    def submit(kind, cl_ord_id, *, orig=None, side="1", price="100.00"):
+    def submit(kind, cl_ord_id, *, orig=None, side="1", price="100.00", client="CLIENT1", overrides=None):
         msg = fix.Message()
         msg.getHeader().setField(fix.MsgType(kind))
         fields = {11: cl_ord_id, 55: "X", 54: side}
@@ -34,11 +33,79 @@ def venue(monkeypatch):
             fields.update({40: "2", 44: price, 59: "1"})
         if orig:
             fields[41] = orig
+        fields.update(overrides or {})
         for tag, value in fields.items():
-            msg.setField(fix.StringField(tag, value))
-        app.fromApp(msg, session)
+            if value is not None:
+                msg.setField(fix.StringField(tag, value))
+        app.fromApp(msg, fix.SessionID("FIX.4.4", "MOCKX", client))
 
     return exchange, submit, sent
+
+
+async def test_missing_symbol_cannot_trade_on_the_literal_unknown_instrument(venue):
+    exchange, submit, sent = venue
+    submit("D", "P", side="2", client="CLIENT2", overrides={55: "UNKNOWN"})
+    await exchange.scheduler.run_until_idle()
+    assert sent[0].getField(39) == "0"
+
+    # SecurityID and SecurityIDSource identify X, but Symbol is absent.
+    submit("D", "A", overrides={55: None, 48: "X", 22: "8"})
+    await exchange.scheduler.run_until_idle()
+    assert exchange.recorder.get_trades_total() == 0
+    assert exchange.engine.books["UNKNOWN"].resting_lots(1) == 1
+    assert len(sent) == 2
+    assert (sent[1].getField(39), sent[1].getField(103)) == ("8", "1")
+    assert not sent[1].isSetField(55)
+    assert (sent[1].getField(48), sent[1].getField(22)) == ("X", "8")
+
+
+@pytest.mark.parametrize("kind", ["D", "F", "G"])
+async def test_parse_reject_claims_id_before_next_new_in_same_session(venue, kind):
+    exchange, submit, sent = venue
+    submit("D", "A")
+    if kind == "D":
+        submit(kind, "B", price="100.005")
+    elif kind == "F":
+        submit(kind, "B", orig="A", side="5")
+    else:
+        submit(kind, "B", orig="A", side="2", price="100.005")
+    submit("D", "B")
+    await exchange.scheduler.run_until_idle()
+
+    ack, rejected, duplicate = sent
+    assert ack.getField(39) == "0"
+    assert rejected.getField(103 if kind == "D" else 102) == "99"
+    assert duplicate.getField(39) == "8"
+    assert duplicate.getField(103) == "6"
+    assert exchange.engine.market_data_sequence == 1
+
+
+async def test_parse_reject_claims_only_real_ids_in_processing_order(venue):
+    exchange, submit, sent = venue
+    submit("D", "A")
+    submit("G", "A", orig="A", price="100.005")
+    submit("D", None)
+    submit("D", "UNKNOWN")
+    await exchange.scheduler.run_until_idle()
+
+    first, duplicate, missing, literal = sent
+    assert first.getField(39) == "0"
+    assert duplicate.getField(102) == "6"
+    assert missing.getField(39) == "8"
+    assert literal.getField(39) == "0"
+
+
+@pytest.mark.parametrize("fields", [{54: "5"}, {40: "4", 99: "99.99"}, {59: "4"}])
+async def test_rejected_new_echoes_unsupported_fix_attributes(venue, fields):
+    exchange, submit, sent = venue
+    submit("D", "A", overrides=fields)
+    await exchange.scheduler.run_until_idle()
+
+    (reject,) = sent
+    assert reject.getField(39) == "8"
+    assert [reject.getField(tag) for tag in (54, 40, 59)] == [
+        fields.get(54, "1"), fields.get(40, "2"), fields.get(59, "1")
+    ]
 
 
 async def test_parse_rejects_keep_fifo_latency_and_target_state_at_processing(venue):

@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import json
 import logging
 from pathlib import Path
 from random import Random
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
-import yaml
 
+from .config_io import load_data_file
 from .latency import LatencyScheduler
 from .models import (
     TERMINAL_STATUSES, BookAction, BookEvent, ExecType, ExecutionParams, ExecutionReport,
@@ -83,12 +82,7 @@ class MatchingEngine:
         path = Path(path_str)
         if not path.is_file():
             raise FileNotFoundError(f"initial_orders_file not found: {path_str}")
-        raw = path.read_text(encoding="utf-8")
-        # Keep numeric literals intact until the instrument or integer-grid check.
-        if path.suffix.lower() == ".json":
-            payload = json.loads(raw, parse_float=str)
-        else:
-            payload = yaml.load(raw, Loader=yaml.BaseLoader)
+        payload = load_data_file(path, seed=True)
         rows = payload.get("orders", []) if isinstance(payload, dict) else payload
         if not isinstance(rows, list):
             raise ValueError("initial_orders_file must contain a list of order mappings")
@@ -224,12 +218,18 @@ class MatchingEngine:
         elif kind == "replace":
             self.process_replace(data)
 
-    def _claim_new_order(self, order: Order) -> bool:
-        # New, cancel and replace must claim IDs in engine processing order.
-        key = (order.session_id, order.cl_ord_id)
+    def claim_cl_ord_id(self, session_id: str, cl_ord_id: str) -> bool:
+        """Claim a request ID in processing order, including for rejected commands."""
+        key = (session_id, cl_ord_id)
         if key in self._claimed_cl_ord_ids:
-            return self.cl_ord_index.get(key) == order.id
+            return False
         self._claimed_cl_ord_ids.add(key)
+        return True
+
+    def _claim_new_order(self, order: Order) -> bool:
+        key = (order.session_id, order.cl_ord_id)
+        if not self.claim_cl_ord_id(*key):
+            return self.cl_ord_index.get(key) == order.id
         self.cl_ord_index[key] = order.id
         return True
 
@@ -268,12 +268,9 @@ class MatchingEngine:
         session_id, session_alias = data["session_id"], data["session_alias"]
         cl_ord_id, orig_cl_ord_id = data["cl_ord_id"], data["orig_cl_ord_id"]
         req_key = (session_id, cl_ord_id)
-        is_dup = req_key in self._claimed_cl_ord_ids
-        self._claimed_cl_ord_ids.add(req_key)
-
         order_id = self.cl_ord_index.get((session_id, orig_cl_ord_id))
         order = self.orders.get(order_id) if order_id is not None else None
-        if is_dup:
+        if not self.claim_cl_ord_id(*req_key):
             self._emit_cancel_reject(
                 session_id, session_alias, cl_ord_id, orig_cl_ord_id, order, response_to, 6,
                 f"Duplicate ClOrdID: {cl_ord_id}",
@@ -343,10 +340,11 @@ class MatchingEngine:
             return
         session_id, session_alias = data["session_id"], data["session_alias"]
         cl_ord_id, orig_cl_ord_id = data["cl_ord_id"], data["orig_cl_ord_id"]
-        book = self.books[order.symbol]
+        book = self.books.get(order.symbol)
 
         if (
-            order.status not in {OrderStatus.NEW, OrderStatus.PARTIAL}
+            book is None
+            or order.status not in {OrderStatus.NEW, OrderStatus.PARTIAL}
             or order.order_type != OrderType.LIMIT
             or order.tif != TimeInForce.GTC
             or not book.is_resting(order.id)
@@ -619,6 +617,9 @@ class MatchingEngine:
         if order is not None:
             # Direct cancellation by internal ID may fence an unprocessed new order.
             if order.status == OrderStatus.PENDING_NEW and not self._claim_new_order(order):
+                return
+            # A rejected duplicate shares a client ID with a different order.
+            if self.cl_ord_index.get((order.session_id, order.cl_ord_id)) != order_id:
                 return
             self.process_cancel({
                 "session_id": order.session_id, "session_alias": order.session_alias,

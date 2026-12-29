@@ -351,6 +351,53 @@ async def test_version_fenced_pending_cancel_and_terminal_cancel_reject():
 
 
 @pytest.mark.asyncio
+async def test_cancel_by_internal_id_cannot_cancel_the_owner_of_a_rejected_duplicate():
+    engine, scheduler, reports, _, events = make_engine(network_ms=2, engine_ms=1)
+    inst = engine.instruments["BTC-USDT"]
+    live = engine.submit_order(new_order(inst, "A", Side.BUY, "4", "100"))
+    duplicate = engine.submit_order(new_order(inst, "A", Side.BUY, "1", "99"))
+    await scheduler.run_until_idle()
+    assert engine.orders[duplicate].status == OrderStatus.REJECTED
+    assert "DUPLICATE_CL_ORD_ID" in reports[-1].text
+
+    engine.cancel_order(duplicate)
+    await scheduler.run_until_idle()
+
+    assert engine.orders[live].status == OrderStatus.NEW
+    assert engine.books[inst.symbol].resting_lots(live) == inst.qty_to_lots("4")
+    assert [event.action for event in events] == [BookAction.ADDED]
+    assert engine.market_data_sequence == 1
+
+
+@pytest.mark.asyncio
+async def test_replace_after_unknown_symbol_rejection_does_not_interrupt_next_order():
+    engine, scheduler, _, _, _ = make_engine(network_ms=2, engine_ms=1)
+    inst = engine.instruments["BTC-USDT"]
+    delivered = []
+    scheduler.register_handler("outbound_report", delivered.append)
+    unknown = new_order(Instrument.from_config("MISSING"), "A", Side.BUY, "4")
+    engine.submit_order(unknown)
+    await scheduler.run_until_idle()
+    assert unknown.status == OrderStatus.REJECTED
+    assert unknown.reject_reason.startswith("UNKNOWN_SYMBOL")
+
+    engine.submit_replace(
+        session_id="S1", session_alias="client1", participant_id="p1",
+        cl_ord_id="R", orig_cl_ord_id="A", symbol=inst.symbol, side=Side.BUY,
+        order_type=OrderType.LIMIT, qty_lots=inst.qty_to_lots("4"), price_ticks=inst.price_to_ticks("100"),
+    )
+    live = engine.submit_order(new_order(inst, "B", Side.BUY, "4", "100"))
+    await scheduler.run_until(EPOCH_UTC + timedelta(milliseconds=6))
+
+    assert [msg["kind"] for msg in delivered] == ["execution_report", "cancel_reject", "execution_report"]
+    reject = delivered[1]["reject"]
+    assert (reject.cl_ord_id, reject.ord_status, reject.response_to) == ("R", OrderStatus.REJECTED, "2")
+    assert delivered[2]["report"].order_id == live
+    assert engine.books[inst.symbol].is_resting(live)
+    assert scheduler.get_pending_count() == 0
+
+
+@pytest.mark.asyncio
 async def test_session_scoped_cl_ord_id_and_duplicate_protection():
     engine, scheduler, reports, rejects, _ = make_engine(network_ms=0, engine_ms=1)
     inst = engine.instruments["BTC-USDT"]

@@ -15,10 +15,10 @@ from mockx.main import MockExchange
 from mockx.models import Order, OrderType, Side, TimeInForce
 
 
-def exchange(*, fix=False, itch=False):
+def exchange(*, fix=False, itch=False, tick_size="0.01"):
     return MockExchange(
         {
-            "instruments": {symbol: {"tick_size": "0.01", "lot_size": "1"} for symbol in ("X", "Y")},
+            "instruments": {symbol: {"tick_size": tick_size, "lot_size": "1"} for symbol in ("X", "Y")},
             "scheduler": {"mode": "external"},
             "latency": {"network_ms": 0, "engine_ms": 1},
             "execution": {"random_seed": 42},
@@ -76,6 +76,7 @@ def test_reset_clears_an_existing_websocket_even_when_only_another_symbol_update
             client.post("/admin/advance-time", json={"milliseconds": 1}).raise_for_status()
             old = ws.receive_json()
             assert old["sequence"] == 1 and old["bids"][0]["price"] == "100.00"
+            assert old["spread"] is old["mid_price"] is None
 
             client.post("/api/v1/session/start", json={"run_id": "B"}).raise_for_status()
             submit(ex, "other", symbol="Y")
@@ -114,32 +115,41 @@ async def test_direct_session_rotation_closes_itch_at_the_old_clock(monkeypatch)
     assert int.from_bytes(opening[27:33], "big") == 0
 
 
-def test_half_tick_midpoint_matches_rest_on_websocket_snapshot_and_update():
-    ex = exchange()
+HALF_TICK_CASES = [
+    ("0.01", 10000, "100.005"),
+    ("0.00000001", 100_000_000, "1.000000005"),
+    ("0.000000000001", 10**17, "100000.0000000000005"),
+]
+
+
+@pytest.mark.parametrize("tick_size,bid,mid", HALF_TICK_CASES)
+def test_half_tick_midpoint_matches_rest_on_websocket_snapshot_and_update(tick_size, bid, mid):
+    ex = exchange(tick_size=tick_size)
     with TestClient(ex.app) as client:
         client.post("/api/v1/session/start", json={"run_id": "mid"}).raise_for_status()
-        submit(ex, "buy")
-        submit(ex, "sell", side=Side.SELL, ticks=10001)
+        submit(ex, "buy", ticks=bid)
+        submit(ex, "sell", side=Side.SELL, ticks=bid + 1)
         client.post("/admin/advance-time", json={"milliseconds": 1}).raise_for_status()
         with client.websocket_connect("/ws/X") as ws:
             initial = ws.receive_json()
-            submit(ex, "more")
+            submit(ex, "more", ticks=bid)
             client.post("/admin/advance-time", json={"milliseconds": 1}).raise_for_status()
             update = ws.receive_json()
             book = client.get("/book/X").json()
             assert update["sequence"] == book["sequence"] == 3
-            assert initial["mid_price"] == book["mid_price"] == update["mid_price"] == "100.005"
+            assert initial["mid_price"] == book["mid_price"] == update["mid_price"] == mid
+            assert initial["spread"] == book["spread"] == update["spread"] == tick_size
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is needed to execute the rendered book UI")
-def test_book_ui_preserves_half_tick_midpoint_on_first_websocket_message():
-    ex = exchange()
+@pytest.mark.parametrize("tick_size,bid,mid", HALF_TICK_CASES)
+def test_book_ui_preserves_half_tick_midpoint_on_first_websocket_message(tick_size, bid, mid):
+    ex = exchange(tick_size=tick_size)
     with TestClient(ex.app) as client:
-        submit(ex, "buy")
-        submit(ex, "sell", side=Side.SELL, ticks=10001)
+        submit(ex, "buy", ticks=bid)
+        submit(ex, "sell", side=Side.SELL, ticks=bid + 1)
         client.post("/admin/advance-time", json={"milliseconds": 1}).raise_for_status()
         page = client.get("/ui/X").text
-        assert 'id="mid-price">100.005<' in page
         with client.websocket_connect("/ws/X") as ws:
             snapshot = ws.receive_json()
 
@@ -157,8 +167,10 @@ def test_book_ui_preserves_half_tick_midpoint_on_first_websocket_message():
     """
     check = f"""
         ws.onmessage({{data: JSON.stringify({json.dumps(snapshot)})}});
-        console.log(nodes['mid-price'].textContent);
+        console.log(nodes['spread'].textContent, nodes['mid-price'].textContent);
     """
     result = subprocess.run(["node", "-"], input=harness + script + check, text=True,
                             encoding="utf-8", capture_output=True, check=True, timeout=5)
-    assert result.stdout.strip() == "100.005"
+    assert result.stdout.split() == [tick_size, mid]
+    assert f'id="mid-price">{mid}<' in page
+    assert f'id="spread">{tick_size}<' in page
