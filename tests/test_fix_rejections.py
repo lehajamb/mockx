@@ -80,6 +80,56 @@ async def test_parse_reject_claims_id_before_next_new_in_same_session(venue, kin
     assert exchange.engine.market_data_sequence == 1
 
 
+@pytest.mark.parametrize("retry, response_to", [("G", "2"), ("F", "1")])
+async def test_blank_request_id_cannot_cross_or_cancel_after_rejected_replace(venue, retry, response_to):
+    exchange, submit, sent = venue
+    submit("D", "P", side="2", price="101.00", client="CLIENT2")
+    submit("D", "A", price="100.00")
+    submit("G", " ", orig="A", price="100.005")
+    submit(retry, " ", orig="A", price="101.00")
+    await exchange.scheduler.run_until_idle()
+
+    assert exchange.recorder.get_trades_total() == 0
+    assert exchange.engine.market_data_sequence == 2
+    offer, bid, first, second = sent
+    assert [m.getField(11) for m in (offer, bid)] == ["P", "A"]
+    for msg, response in ((first, "2"), (second, response_to)):
+        assert msg.getHeader().getField(35) == "9"
+        assert msg.getField(434) == response
+        assert msg.getField(102) == "99"
+        assert msg.getField(37) == bid.getField(37)
+        assert msg.getField(39) == "0"
+        assert "ClOrdID" in msg.getField(58)
+
+
+async def test_padded_request_id_is_distinct_and_reserved_on_parse_reject(venue):
+    exchange, submit, sent = venue
+    submit("D", "A")
+    submit("G", " B ", orig="A", price="100.005")
+    submit("F", " B ", orig="A")
+    submit("G", "B", orig="A", price="99.00")
+    await exchange.scheduler.run_until_idle()
+
+    _, first, duplicate, replaced = sent
+    assert (first.getField(11), first.getField(102)) == (" B ", "99")
+    assert (duplicate.getField(11), duplicate.getField(102)) == (" B ", "6")
+    assert (replaced.getField(11), replaced.getField(150)) == ("B", "5")
+
+
+@pytest.mark.parametrize("kind", ["F", "G"])
+async def test_blank_orig_id_reject_still_reserves_request_id(venue, kind):
+    exchange, submit, sent = venue
+    submit(kind, "B", orig=" ")
+    submit("D", "B")
+    await exchange.scheduler.run_until_idle()
+
+    rejected, duplicate = sent
+    assert rejected.getField(102) == "99"
+    assert "OrigClOrdID" in rejected.getField(58)
+    assert duplicate.getField(103) == "6"
+    assert exchange.engine.market_data_sequence == 0
+
+
 async def test_parse_reject_claims_only_real_ids_in_processing_order(venue):
     exchange, submit, sent = venue
     submit("D", "A")
@@ -165,3 +215,33 @@ async def test_literal_unknown_is_a_valid_client_order_id(venue):
     await exchange.scheduler.run_until_idle()
     (reject,) = sent
     assert (reject.getField(37), reject.getField(39)) == ("NONE", "8")
+
+
+@pytest.mark.parametrize("pending", [True, False], ids=["pending", "resting"])
+async def test_internal_cancel_skips_ids_reserved_by_parse_rejects(venue, pending):
+    exchange, submit, sent = venue
+    reserved = ("cxl-A-1", "cxl-A-2")
+    for request_id in reserved:
+        submit("D", request_id, price="100.005")
+    await exchange.scheduler.run_until_idle()
+    assert [msg.getField(103) for msg in sent] == ["99", "99"]
+
+    sent.clear()
+    submit("D", "A")
+    if not pending:
+        await exchange.scheduler.run_until_idle()
+    exchange.engine.cancel_order(1)
+    await exchange.scheduler.run_until_idle()
+
+    assert [msg.getField(39) for msg in sent] == (["4"] if pending else ["0", "4"])
+    cancel_id = sent[-1].getField(11)
+    assert cancel_id not in reserved and sent[-1].getField(41) == "A"
+    assert exchange.engine.books["X"].best_bid_ticks() is None
+    assert exchange.engine.market_data_sequence == (0 if pending else 2)
+
+    # Both the earlier rejected IDs and the generated cancel ID remain claimed.
+    sent.clear()
+    for request_id in (*reserved, cancel_id):
+        submit("D", request_id)
+    await exchange.scheduler.run_until_idle()
+    assert [msg.getField(103) for msg in sent] == ["6", "6", "6"]

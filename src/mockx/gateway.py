@@ -29,6 +29,11 @@ TIF_TO_FIX = {TimeInForce.GTC: "1", TimeInForce.IOC: "3"}
 FIX_TO_TIF = {"0": TimeInForce.GTC, "1": TimeInForce.GTC, "3": TimeInForce.IOC}
 
 
+def _has_order_id(value: Optional[str]) -> bool:
+    """Check for a nonblank ID without normalizing the client's identifier."""
+    return bool(value and value.strip())
+
+
 def _format_fix_utc(ts: datetime) -> str:
     utc = ts.astimezone(timezone.utc) if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
     return utc.strftime("%Y%m%d-%H:%M:%S.%f")[:-3]
@@ -140,7 +145,7 @@ class FIXApplication(fix.Application):
         price_raw = self._opt_field(message, 44)
         tif_raw = self._opt_field(message, 59) or "1"
         try:
-            if not cl_ord_id or not cl_ord_id.strip():
+            if not _has_order_id(cl_ord_id):
                 raise ValueError("Missing ClOrdID (11)")
             if not symbol:
                 raise ValueError("UNKNOWN_SYMBOL: Missing Symbol (55)")
@@ -177,7 +182,7 @@ class FIXApplication(fix.Application):
         cl_ord_id, orig_cl_ord_id = self._opt_field(message, 11), self._opt_field(message, 41)
         symbol, side_raw = self._opt_field(message, 55), self._opt_field(message, 54)
         try:
-            if not cl_ord_id or not orig_cl_ord_id:
+            if not _has_order_id(cl_ord_id) or not _has_order_id(orig_cl_ord_id):
                 raise ValueError("Cancel requires ClOrdID (11) and OrigClOrdID (41)")
             side = FIX_TO_SIDE[side_raw] if side_raw is not None else None
             self._dispatch({
@@ -199,7 +204,7 @@ class FIXApplication(fix.Application):
         qty_raw, price_raw = self._opt_field(message, 38), self._opt_field(message, 44)
         tif_raw = self._opt_field(message, 59) or "1"
         try:
-            if not cl_ord_id or not orig_cl_ord_id:
+            if not _has_order_id(cl_ord_id) or not _has_order_id(orig_cl_ord_id):
                 raise ValueError("Replace requires ClOrdID (11) and OrigClOrdID (41)")
             inst = self.engine.instruments.get(symbol)
             if inst is None:
@@ -260,7 +265,7 @@ class FIXApplication(fix.Application):
         """Snapshot order state and assign execution IDs in command processing order."""
         now = self.engine.scheduler.current_time
         cl_ord_id = cmd["cl_ord_id"]
-        duplicate = bool(cl_ord_id and cl_ord_id.strip()) and not self.engine.claim_cl_ord_id(
+        duplicate = _has_order_id(cl_ord_id) and not self.engine.claim_cl_ord_id(
             cmd["session_id"], cl_ord_id
         )
         text = f"Duplicate ClOrdID: {cl_ord_id}" if duplicate else cmd["text"]

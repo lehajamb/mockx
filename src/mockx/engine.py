@@ -621,9 +621,16 @@ class MatchingEngine:
             # A rejected duplicate shares a client ID with a different order.
             if self.cl_ord_index.get((order.session_id, order.cl_ord_id)) != order_id:
                 return
+            # Parse rejects reserve IDs without adding them to cl_ord_index.
+            # Leave the actual claim to process_cancel, as for a client request.
+            suffix = order.version + 1
+            cancel_id = f"cxl-{order.cl_ord_id}-{suffix}"
+            while (order.session_id, cancel_id) in self._claimed_cl_ord_ids:
+                suffix += 1
+                cancel_id = f"cxl-{order.cl_ord_id}-{suffix}"
             self.process_cancel({
                 "session_id": order.session_id, "session_alias": order.session_alias,
                 "participant_id": order.participant_id,
-                "cl_ord_id": f"cxl-{order.cl_ord_id}-{order.version + 1}",
+                "cl_ord_id": cancel_id,
                 "orig_cl_ord_id": order.cl_ord_id, "symbol": order.symbol, "side": order.side,
             })

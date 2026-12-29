@@ -48,6 +48,37 @@ orders:
     assert (resting.participant_id, resting.session_alias, resting.cl_ord_id) == ("P", "bot1", "001")
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("client_id", ["<<", '"<<"', "!!str <<"])
+async def test_yaml_seed_merge_key_and_literal_client_id(tmp_path: Path, client_id: str):
+    seed = tmp_path / "seed.yml"
+    seed.write_text(
+        f"""\
+owner: &owner
+  participant_id: P
+  cl_ord_id: default
+orders:
+  - <<: *owner
+    symbol: X
+    side: SELL
+    price_ticks: 100
+    qty_lots: 4
+    cl_ord_id: {client_id}
+""",
+        encoding="utf-8",
+    )
+    ex = MockExchange({"initial_orders_file": str(seed), "symbols": ["X"]})
+
+    def check_identity():
+        resting, = ex.engine.books["X"].resting_orders()
+        assert (resting.participant_id, resting.cl_ord_id) == ("P", "<<")
+        assert ex.engine.cl_ord_index[("SEED", "<<")] == resting.id
+
+    check_identity()
+    await ex.start_session("seed-reset")
+    check_identity()
+
+
 @pytest.mark.parametrize("suffix", [".yml", ".json"])
 @pytest.mark.parametrize("field", ["tick_size", "lot_size"])
 def test_numeric_config_preserves_exact_grid(tmp_path: Path, suffix: str, field: str):

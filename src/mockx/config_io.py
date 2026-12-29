@@ -28,6 +28,10 @@ class _SeedLoader(_ConfigLoader):
     yaml_implicit_resolvers = {"<": yaml.SafeLoader.yaml_implicit_resolvers["<"]}
 
 
+# SafeLoader flattens merge keys first, so a remaining << scalar is a literal value.
+_SeedLoader.add_constructor("tag:yaml.org,2002:merge", _SeedLoader.construct_yaml_str)
+
+
 def load_data_file(path: Path, *, seed: bool = False) -> Any:
     raw = path.read_text(encoding="utf-8")
     if path.suffix.lower() == ".json":
