@@ -1,7 +1,10 @@
 """Exchange session boundaries and consistent client views."""
 
 import asyncio
+import json
+import shutil
 import struct
+import subprocess
 from datetime import timedelta
 from pathlib import Path
 
@@ -109,3 +112,53 @@ async def test_direct_session_rotation_closes_itch_at_the_old_clock(monkeypatch)
     assert close[33:34] == b"C" and opening[33:34] == b"O"
     assert int.from_bytes(close[27:33], "big") == 25_000_000
     assert int.from_bytes(opening[27:33], "big") == 0
+
+
+def test_half_tick_midpoint_matches_rest_on_websocket_snapshot_and_update():
+    ex = exchange()
+    with TestClient(ex.app) as client:
+        client.post("/api/v1/session/start", json={"run_id": "mid"}).raise_for_status()
+        submit(ex, "buy")
+        submit(ex, "sell", side=Side.SELL, ticks=10001)
+        client.post("/admin/advance-time", json={"milliseconds": 1}).raise_for_status()
+        with client.websocket_connect("/ws/X") as ws:
+            initial = ws.receive_json()
+            submit(ex, "more")
+            client.post("/admin/advance-time", json={"milliseconds": 1}).raise_for_status()
+            update = ws.receive_json()
+            book = client.get("/book/X").json()
+            assert update["sequence"] == book["sequence"] == 3
+            assert initial["mid_price"] == book["mid_price"] == update["mid_price"] == "100.005"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is needed to execute the rendered book UI")
+def test_book_ui_preserves_half_tick_midpoint_on_first_websocket_message():
+    ex = exchange()
+    with TestClient(ex.app) as client:
+        submit(ex, "buy")
+        submit(ex, "sell", side=Side.SELL, ticks=10001)
+        client.post("/admin/advance-time", json={"milliseconds": 1}).raise_for_status()
+        page = client.get("/ui/X").text
+        assert 'id="mid-price">100.005<' in page
+        with client.websocket_connect("/ws/X") as ws:
+            snapshot = ws.receive_json()
+
+    script = page.split("<script>")[1].split("</script>")[0]
+    # Run the page's actual message handler against just the DOM methods it uses.
+    harness = """
+        const nodes = {};
+        const document = {
+            getElementById(id) { return nodes[id] ??= {replaceChildren(){}, appendChild(){}} },
+            createElement() { return {append(){}} }
+        };
+        const window = {location:{protocol:'http:', host:'test'}};
+        class WebSocket {}
+        function setInterval() {}
+    """
+    check = f"""
+        ws.onmessage({{data: JSON.stringify({json.dumps(snapshot)})}});
+        console.log(nodes['mid-price'].textContent);
+    """
+    result = subprocess.run(["node", "-"], input=harness + script + check, text=True,
+                            encoding="utf-8", capture_output=True, check=True, timeout=5)
+    assert result.stdout.strip() == "100.005"

@@ -44,6 +44,22 @@ def _format_level(inst: Instrument, level: PriceLevelSnapshot) -> Dict[str, Any]
     }
 
 
+def _format_depth(
+    inst: Instrument,
+    bids: tuple[PriceLevelSnapshot, ...],
+    asks: tuple[PriceLevelSnapshot, ...],
+) -> Dict[str, Any]:
+    bid_rows = [_format_level(inst, lvl) for lvl in bids]
+    ask_rows = [_format_level(inst, lvl) for lvl in asks]
+    return {
+        "bids": bid_rows,
+        "asks": ask_rows,
+        "best_bid": bid_rows[0]["price"] if bids else None,
+        "best_ask": ask_rows[0]["price"] if asks else None,
+        "mid_price": inst.format_avg_price(bids[0].price_ticks + asks[0].price_ticks, 2) if bids and asks else None,
+    }
+
+
 def _format_book_payload(
     symbol: str,
     inst: Instrument,
@@ -52,24 +68,11 @@ def _format_book_payload(
     timestamp: datetime,
     depth: Optional[int] = None,
 ) -> Dict[str, Any]:
-    bids = [_format_level(inst, lvl) for lvl in book.snapshot_levels(Side.BUY, depth=depth)]
-    asks = [_format_level(inst, lvl) for lvl in book.snapshot_levels(Side.SELL, depth=depth)]
-    best_bid_ticks = book.best_bid_ticks()
-    best_ask_ticks = book.best_ask_ticks()
-    best_bid = inst.format_price(best_bid_ticks) if best_bid_ticks is not None else None
-    best_ask = inst.format_price(best_ask_ticks) if best_ask_ticks is not None else None
-    mid_price: Optional[str] = None
-    if best_bid_ticks is not None and best_ask_ticks is not None:
-        mid_price = inst.format_avg_price(best_bid_ticks + best_ask_ticks, 2)
     return {
         "symbol": symbol,
         "sequence": sequence,
         "timestamp": timestamp.isoformat(),
-        "bids": bids,
-        "asks": asks,
-        "best_bid": best_bid,
-        "best_ask": best_ask,
-        "mid_price": mid_price,
+        **_format_depth(inst, book.snapshot_levels(Side.BUY, depth), book.snapshot_levels(Side.SELL, depth)),
     }
 
 
@@ -320,8 +323,7 @@ class ExchangeAPI:
             "symbol": snapshot.symbol,
             "sequence": snapshot.sequence,
             "timestamp": snapshot.timestamp.isoformat(),
-            "bids": [_format_level(inst, lvl) for lvl in snapshot.bid_levels[:20]],
-            "asks": [_format_level(inst, lvl) for lvl in snapshot.ask_levels[:20]],
+            **_format_depth(inst, snapshot.bid_levels[:20], snapshot.ask_levels[:20]),
             "trades": [
                 {
                     "trade_id": f"TRD{t.id:08d}",
