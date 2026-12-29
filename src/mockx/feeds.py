@@ -41,10 +41,10 @@ def pack_itch_ts(ts: datetime) -> bytes:
 
 
 def price_to_itch4(price_ticks: int, tick_size: Decimal) -> int:
-    scaled = Decimal(price_ticks) * tick_size * Decimal(10_000)
-    value = int(scaled.to_integral_value())
-    if value != scaled or not (0 <= value <= 0xFFFFFFFF):
-        raise ValueError(f"Price {Decimal(price_ticks) * tick_size} exceeds ITCH Price(4)")
+    numerator, denominator = tick_size.as_integer_ratio()
+    value, remainder = divmod(price_ticks * numerator * 10_000, denominator)
+    if remainder or not (0 <= value <= 0xFFFFFFFF):
+        raise ValueError(f"{price_ticks} ticks of size {tick_size} cannot be encoded as ITCH Price(4)")
     return value
 
 
@@ -53,6 +53,8 @@ def allocate_itch_stock_map(symbols: Iterable[str]) -> Tuple[Dict[str, int], Dic
     locates: Dict[str, int] = {}
     stocks: Dict[str, bytes] = {}
     used: set[bytes] = set()
+    saturated: set[str] = set()
+    overflow = (f"#{i:07X}".encode("ascii") for i in range(1, 16**7))
     for idx, symbol in enumerate(symbols, start=1):
         locates[symbol] = idx
         raw = symbol.encode("ascii", errors="replace")
@@ -63,15 +65,18 @@ def allocate_itch_stock_map(symbols: Iterable[str]) -> Tuple[Dict[str, int], Dic
                 stocks[symbol] = candidate
                 continue
         prefix = raw[:4].decode("ascii", errors="ignore").ljust(4, "_")
-        salt = 0
-        while True:
+        # Preserve ordinary aliases. A prefix has only 4096 possible hex suffixes.
+        attempts = 0 if prefix in saturated else 16 * 4096
+        for salt in range(attempts):
             digest = hashlib.sha1(f"{symbol}:{salt}".encode("ascii")).hexdigest().upper()
             alias = f"{prefix}#{digest[:3]}".encode("ascii")
             if alias not in used:
-                used.add(alias)
-                stocks[symbol] = alias
                 break
-            salt += 1
+        else:
+            saturated.add(prefix)
+            alias = next(code for code in overflow if code not in used)
+        used.add(alias)
+        stocks[symbol] = alias
     return locates, stocks
 
 
@@ -288,9 +293,12 @@ class FeedService:
         if self.session_active:
             self.end_session(timestamp)
         self.generation, self.session_name = generation, f"MX{generation:08d}"
-        self.next_sequence, self._next_order_ref, self.session_active = 1, 1, True
+        self.next_sequence, self._next_order_ref = 1, 1
+        self.session_active = self.itch_enabled or self.glimpse_enabled
         self._order_refs.clear()
         self._order_lots.clear()
+        if not self.session_active:
+            return
 
         syms = self.codec.ordered_symbols
         preamble = (
@@ -311,6 +319,14 @@ class FeedService:
     def on_book_event(self, event: BookEvent) -> None:
         if not self.session_active:
             return
+        try:
+            self._publish_book_event(event)
+        except (ValueError, ArithmeticError, struct.error) as exc:
+            # An omitted event would leave a gap invisible to recovering clients.
+            logger.error("Closing feed %s at order %s: %s", self.session_name, event.order_id, exc)
+            self.end_session(event.timestamp)
+
+    def _publish_book_event(self, event: BookEvent) -> None:
         msg: Optional[bytes] = None
         if event.action == BookAction.ADDED:
             ref = self._next_order_ref
@@ -455,6 +471,15 @@ class FeedService:
                 return
 
             cut = await self._snapshot_provider()
+            # A session can end or rotate while the provider waits for the exchange lock.
+            if (
+                not self.session_active
+                or cut.session_name != self.session_name
+                or (req_session and req_session != cut.session_name)
+            ):
+                writer.write(soup_packet(SOUP_LOGIN_REJECTED, b"S"))
+                await writer.drain()
+                return
             writer.write(
                 soup_packet(SOUP_LOGIN_ACCEPTED, cut.session_name.encode("ascii").rjust(10, b" ") + b"1".rjust(20, b" "))
             )

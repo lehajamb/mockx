@@ -33,7 +33,7 @@ class MockExchange:
         self.run_generation: int = 0
         self.running: bool = False
 
-        self._inbound_fix_queue: Optional[asyncio.Queue[Dict[str, Any]]] = None
+        self._inbound_fix_queue: Optional[asyncio.Queue[tuple[int, Dict[str, Any]]]] = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._bg_tasks: list[asyncio.Task[Any]] = []
         self._uvicorn_server: Optional[uvicorn.Server] = None
@@ -147,6 +147,9 @@ class MockExchange:
             self.recorder.on_order_arrived(int(data["order_id"]))
 
     def _on_command_process(self, data: Dict[str, Any]) -> None:
+        if data.get("kind") == "parse_reject" and self.fix_gateway is not None:
+            self.fix_gateway.application.process_parse_reject(data)
+            return
         oid = int(data["order_id"]) if data.get("kind") == "new" and "order_id" in data else None
         if oid is not None:
             self.recorder.on_order_processing_start(oid)
@@ -171,7 +174,7 @@ class MockExchange:
         self.recorder.record_orderbook(snapshot)
         try:
             loop = asyncio.get_running_loop()
-            loop.create_task(self.api.broadcast_market_data(snapshot))
+            loop.create_task(self.api.broadcast_market_data(snapshot, self.run_generation))
         except RuntimeError:
             pass
 
@@ -185,7 +188,8 @@ class MockExchange:
 
     def enqueue_fix_command(self, command: Dict[str, Any]) -> None:
         if self._loop is not None and self._inbound_fix_queue is not None:
-            self._loop.call_soon_threadsafe(self._inbound_fix_queue.put_nowait, command)
+            # Capture the generation on the FIX thread, before the event loop can reset.
+            self._loop.call_soon_threadsafe(self._inbound_fix_queue.put_nowait, (self.run_generation, command))
         elif self.fix_gateway is not None:
             self.fix_gateway.application.execute_inbound_command(command)
 
@@ -193,6 +197,7 @@ class MockExchange:
         async with self.lock:
             if self.recorder.run_id is not None:
                 await asyncio.to_thread(self.recorder.flush)
+            self.feeds.end_session(self.scheduler.current_time)
             self.run_generation += 1
             self.engine.reset(apply_seed=False)
             if self.fix_gateway is not None:
@@ -201,6 +206,7 @@ class MockExchange:
             self.recorder.start_session(run_id)
             if self.engine._seed_specs:
                 self.engine.apply_initial_orders(emit_events=True)
+            self.api.notify_empty_books()
             logger.info(
                 "Session started: run_id=%s generation=%d", run_id, self.run_generation
             )
@@ -237,10 +243,10 @@ class MockExchange:
     async def _fix_queue_worker(self) -> None:
         assert self._inbound_fix_queue is not None
         while self.running:
-            cmd = await self._inbound_fix_queue.get()
+            generation, cmd = await self._inbound_fix_queue.get()
             try:
                 async with self.lock:
-                    if self.fix_gateway is not None:
+                    if generation == self.run_generation and self.fix_gateway is not None:
                         self.fix_gateway.application.execute_inbound_command(cmd)
             except Exception:
                 logger.exception("Error executing inbound FIX command")

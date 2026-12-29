@@ -72,7 +72,7 @@ class LatencyScheduler:
     def register_handler(self, event_type: str, handler: Callable[[Dict[str, Any]], Any]) -> None:
         self.event_handlers[event_type] = handler
 
-    def schedule_event(self, event_type: str, data: Dict[str, Any], delay_ms: int = 0) -> ScheduledEvent:
+    def schedule_event(self, event_type: str, data: Dict[str, Any], delay_ms: float = 0) -> ScheduledEvent:
         if delay_ms < 0:
             raise ValueError(f"delay_ms cannot be negative: {delay_ms}")
         event_time = self.current_time + timedelta(milliseconds=delay_ms)
@@ -97,14 +97,14 @@ class LatencyScheduler:
     ) -> None:
         """Schedule inbound arrival and engine processing uniformly across 35=D/F/G."""
         session_delay_ms = self.session_delays.get(session_alias, 0)
-        arrival_delay = (network_ms // 2) + session_delay_ms
+        arrival_delay = (network_ms / 2) + session_delay_ms
         body = {"kind": command_kind, **payload}
         self.schedule_event("command_arrived", body, arrival_delay)
         self.schedule_event("command_process", body, arrival_delay + engine_ms)
 
     def schedule_outbound(self, payload: Dict[str, Any], network_ms: int) -> None:
         """Schedule outbound execution report or cancel reject delivery."""
-        self.schedule_event("outbound_report", payload, network_ms // 2)
+        self.schedule_event("outbound_report", payload, network_ms / 2)
 
     async def process_events(self) -> int:
         """Process all queued events with timestamp <= current_time in (timestamp, seq) order."""

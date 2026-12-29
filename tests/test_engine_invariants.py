@@ -33,13 +33,14 @@ def make_engine(
     *,
     network_ms: int = 10,
     engine_ms: int = 5,
+    partial_fill_prob: float = 0.0,
     initial_orders_file: str | None = None,
 ) -> tuple[MatchingEngine, LatencyScheduler, List[ExecutionReport], List[OrderCancelReject], List[BookEvent]]:
     scheduler = LatencyScheduler(mode="external")
     params = ExecutionParams(
         network_latency_ms=network_ms,
         engine_latency_ms=engine_ms,
-        partial_fill_prob=0.0,
+        partial_fill_prob=partial_fill_prob,
         reject_prob=0.0,
         rand_seed=42,
     )
@@ -110,6 +111,19 @@ def test_instrument_exact_decimal_boundaries_and_order_purity():
 
     order = new_order(inst, "o1", Side.BUY, "1.0000", "50000.00")
     assert not hasattr(order, "displayed_order_ref")
+
+
+@pytest.mark.parametrize("places", [28, 29])
+def test_high_precision_grid_rejects_rounded_multiples_and_round_trips_exact_values(places):
+    step = "0." + "3" * places
+    inst = Instrument.from_config("X", tick_size=step, lot_size=step)
+    nine_steps = "2." + "9" * (places - 1) + "7"
+    for convert, display in [(inst.price_to_ticks, inst.format_price), (inst.qty_to_lots, inst.format_qty)]:
+        with pytest.raises(ValueError, match="not an exact multiple"):
+            convert("3")
+        assert convert(nine_steps) == 9
+        assert display(9) == nine_steps
+    assert inst.format_avg_price(18, 2) == nine_steps
 
 
 @pytest.mark.asyncio
@@ -214,6 +228,80 @@ async def test_ioc_and_market_remainder_cancellation():
         ("mkt-part", ExecType.TRADE, OrderStatus.PARTIAL, 4_000, 0),
         ("mkt-part", ExecType.CANCELED, OrderStatus.CANCELLED, 4_000, 6_000),
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ask_lots", [10, 7])
+async def test_forced_partial_fill_only_cancels_crossing_gtc_remainder(ask_lots):
+    engine, scheduler, reports, _, _ = make_engine(partial_fill_prob=1)
+    inst = engine.instruments["BTC-USDT"]
+    ask = engine.submit_order(new_order(
+        inst, "ask", Side.SELL, inst.format_qty(ask_lots), "100", session_id="S2", participant_id="p2"
+    ))
+    await scheduler.run_until_idle()
+    bid = engine.submit_order(new_order(inst, "bid", Side.BUY, inst.format_qty(10), "101"))
+    await scheduler.run_until_idle()
+
+    # Seed 42 limits the aggressor to 7 lots. A non-crossing remainder must still rest.
+    book = engine.books[inst.symbol]
+    book.assert_invariants()
+    assert book.resting_lots(ask) == ask_lots - 7
+    assert book.resting_lots(bid) == (0 if ask_lots > 7 else 3)
+    assert reports[-1].cl_ord_id == "bid"
+    assert reports[-1].cum_qty_lots == 7
+    assert reports[-1].canceled_qty_lots == (3 if ask_lots > 7 else 0)
+    assert reports[-1].ord_status == (OrderStatus.CANCELLED if ask_lots > 7 else OrderStatus.PARTIAL)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("price,tif", [("101", TimeInForce.IOC), (None, TimeInForce.GTC)])
+async def test_capped_ioc_and_market_stop_before_next_passive_order(price, tif):
+    engine, scheduler, reports, _, _ = make_engine(partial_fill_prob=1)
+    inst = engine.instruments["BTC-USDT"]
+    # Seed 42 caps the third order at 5 lots. Only a GTC limit could rest across the next offer.
+    engine.submit_order(new_order(
+        inst, "first", Side.SELL, inst.format_qty(5), "100", session_id="S2", participant_id="p2"
+    ))
+    own = engine.submit_order(new_order(inst, "own", Side.SELL, inst.format_qty(5), "101"))
+    engine.submit_order(new_order(inst, "buy", Side.BUY, inst.format_qty(10), price, tif=tif))
+    await scheduler.run_until_idle()
+    assert reports[-1].cum_qty_lots == reports[-1].canceled_qty_lots == 5
+    assert engine.books[inst.symbol].resting_lots(own) == 5
+
+
+@pytest.mark.asyncio
+async def test_cancel_cannot_see_a_later_new_at_the_same_timestamp():
+    engine, scheduler, reports, rejects, _ = make_engine()
+    inst = engine.instruments["BTC-USDT"]
+    engine.submit_cancel(
+        session_id="S1", session_alias="client1", participant_id="p1", cl_ord_id="C", orig_cl_ord_id="A"
+    )
+    oid = engine.submit_order(new_order(inst, "A", Side.BUY, "1", "100"))
+    await scheduler.run_until_idle()
+
+    assert [(r.cl_ord_id, r.cxl_rej_reason, r.order_id) for r in rejects] == [("C", 1, None)]
+    assert [(r.cl_ord_id, r.ord_status) for r in reports] == [("A", OrderStatus.NEW)]
+    assert engine.books[inst.symbol].is_resting(oid)
+
+
+@pytest.mark.asyncio
+async def test_earlier_cancel_claims_id_before_duplicate_new():
+    engine, scheduler, reports, rejects, _ = make_engine()
+    inst = engine.instruments["BTC-USDT"]
+    oid = engine.submit_order(new_order(inst, "A", Side.BUY, "1", "100"))
+    await scheduler.run_until_idle()
+    engine.submit_cancel(
+        session_id="S1", session_alias="client1", participant_id="p1", cl_ord_id="C", orig_cl_ord_id="A"
+    )
+    duplicate = engine.submit_order(new_order(inst, "C", Side.BUY, "2", "99"))
+    await scheduler.run_until_idle()
+
+    assert not rejects
+    assert [(r.order_id, r.ord_status) for r in reports[-2:]] == [
+        (oid, OrderStatus.CANCELLED), (duplicate, OrderStatus.REJECTED)
+    ]
+    assert engine.cl_ord_index[("S1", "C")] == oid
+    assert not engine.books[inst.symbol].resting_orders()
 
 
 @pytest.mark.asyncio
@@ -371,6 +459,53 @@ async def test_cancel_replace_35g_priority_retention_and_loss():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("price", ["100", "99"])
+async def test_replace_reducing_to_cumulative_fills_is_terminal_even_when_repriced(price):
+    engine, scheduler, reports, rejects, _ = make_engine()
+    inst = engine.instruments["BTC-USDT"]
+    oid = engine.submit_order(new_order(inst, "bid", Side.BUY, "10", "100"))
+    engine.submit_order(new_order(inst, "ask", Side.SELL, "4", "100", session_id="S2", participant_id="p2"))
+    await scheduler.run_until_idle()
+    assert engine.orders[oid].status == OrderStatus.PARTIAL
+
+    engine.submit_replace(
+        session_id="S1", session_alias="client1", participant_id="p1", cl_ord_id="R", orig_cl_ord_id="bid",
+        symbol=inst.symbol, side=Side.BUY, order_type=OrderType.LIMIT,
+        qty_lots=inst.qty_to_lots("4"), price_ticks=inst.price_to_ticks(price),
+    )
+    await scheduler.run_until_idle()
+    report = reports[-1]
+    assert report.exec_type == ExecType.REPLACED
+    assert report.cum_qty_lots == report.order_qty_lots == inst.qty_to_lots("4")
+    assert report.leaves_qty_lots == 0
+    assert not engine.books[inst.symbol].is_resting(oid)
+    assert report.ord_status == engine.orders[oid].status == OrderStatus.FILLED
+
+    engine.submit_cancel(
+        session_id="S1", session_alias="client1", participant_id="p1", cl_ord_id="C", orig_cl_ord_id="R"
+    )
+    await scheduler.run_until_idle()
+    assert rejects[-1].ord_status == OrderStatus.FILLED
+
+
+@pytest.mark.asyncio
+async def test_replace_changing_side_rejects_as_other_not_broker_credit():
+    engine, scheduler, _, rejects, _ = make_engine()
+    inst = engine.instruments["BTC-USDT"]
+    oid = engine.submit_order(new_order(inst, "bid", Side.BUY, "1", "100"))
+    await scheduler.run_until_idle()
+    engine.submit_replace(
+        session_id="S1", session_alias="client1", participant_id="p1", cl_ord_id="R", orig_cl_ord_id="bid",
+        symbol=inst.symbol, side=Side.SELL, order_type=OrderType.LIMIT,
+        qty_lots=inst.qty_to_lots("1"), price_ticks=inst.price_to_ticks("100"),
+    )
+    await scheduler.run_until_idle()
+    assert [(r.order_id, r.response_to, r.cxl_rej_reason) for r in rejects] == [(oid, "2", 99)]
+    assert engine.orders[oid].cl_ord_id == "bid"
+    assert engine.books[inst.symbol].is_resting(oid)
+
+
+@pytest.mark.asyncio
 async def test_self_trade_prevention_cancels_both():
     engine, scheduler, reports, _, book_events = make_engine(network_ms=0, engine_ms=1)
     inst = engine.instruments["BTC-USDT"]
@@ -412,6 +547,27 @@ async def test_self_trade_prevention_cancels_both():
         ("passive-sell", ExecType.CANCELED, OrderStatus.CANCELLED),
         ("agg-buy", ExecType.CANCELED, OrderStatus.CANCELLED),
     ]
+
+
+@pytest.mark.parametrize("field", ["price_ticks", "qty_lots"])
+def test_seed_rejects_fractional_grid_counts(tmp_path: Path, field):
+    row = {"symbol": "BTC-USDT", "side": "BUY", "price_ticks": 100, "qty_lots": 2}
+    row[field] += 0.75
+    seed = tmp_path / "seed.json"
+    seed.write_text(json.dumps([row]), encoding="utf-8")
+    with pytest.raises(ValueError, match=field):
+        make_engine(initial_orders_file=str(seed))
+
+
+@pytest.mark.parametrize("suffix", [".json", ".yml"])
+def test_seed_count_is_validated_before_float_rounding(tmp_path, suffix):
+    seed = tmp_path / ("seed" + suffix)
+    seed.write_text(
+        '[{"symbol":"BTC-USDT","side":"BUY","price_ticks":100,"qty_lots":2.00000000000000001}]',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="qty_lots"):
+        make_engine(initial_orders_file=str(seed))
 
 
 @pytest.mark.asyncio

@@ -44,6 +44,22 @@ def _format_level(inst: Instrument, level: PriceLevelSnapshot) -> Dict[str, Any]
     }
 
 
+def _format_depth(
+    inst: Instrument,
+    bids: tuple[PriceLevelSnapshot, ...],
+    asks: tuple[PriceLevelSnapshot, ...],
+) -> Dict[str, Any]:
+    bid_rows = [_format_level(inst, lvl) for lvl in bids]
+    ask_rows = [_format_level(inst, lvl) for lvl in asks]
+    return {
+        "bids": bid_rows,
+        "asks": ask_rows,
+        "best_bid": bid_rows[0]["price"] if bids else None,
+        "best_ask": ask_rows[0]["price"] if asks else None,
+        "mid_price": inst.format_avg_price(bids[0].price_ticks + asks[0].price_ticks, 2) if bids and asks else None,
+    }
+
+
 def _format_book_payload(
     symbol: str,
     inst: Instrument,
@@ -52,24 +68,11 @@ def _format_book_payload(
     timestamp: datetime,
     depth: Optional[int] = None,
 ) -> Dict[str, Any]:
-    bids = [_format_level(inst, lvl) for lvl in book.snapshot_levels(Side.BUY, depth=depth)]
-    asks = [_format_level(inst, lvl) for lvl in book.snapshot_levels(Side.SELL, depth=depth)]
-    best_bid_ticks = book.best_bid_ticks()
-    best_ask_ticks = book.best_ask_ticks()
-    best_bid = inst.format_price(best_bid_ticks) if best_bid_ticks is not None else None
-    best_ask = inst.format_price(best_ask_ticks) if best_ask_ticks is not None else None
-    mid_price: Optional[str] = None
-    if best_bid_ticks is not None and best_ask_ticks is not None:
-        mid_price = inst.format_avg_price(best_bid_ticks + best_ask_ticks, 2)
     return {
         "symbol": symbol,
         "sequence": sequence,
         "timestamp": timestamp.isoformat(),
-        "bids": bids,
-        "asks": asks,
-        "best_bid": best_bid,
-        "best_ask": best_ask,
-        "mid_price": mid_price,
+        **_format_depth(inst, book.snapshot_levels(Side.BUY, depth), book.snapshot_levels(Side.SELL, depth)),
     }
 
 
@@ -204,9 +207,9 @@ class ExchangeAPI:
                 await websocket.close(code=1008)
                 return
             await websocket.accept()
-            self.websocket_connections.setdefault(symbol, set()).add(websocket)
             try:
                 async with self.exchange.lock:
+                    self.websocket_connections.setdefault(symbol, set()).add(websocket)
                     book = self.exchange.engine.books[symbol]
                     inst = self.exchange.engine.instruments[symbol]
                     initial = _format_book_payload(
@@ -294,7 +297,21 @@ class ExchangeAPI:
                     "current_time": self.exchange.scheduler.current_time.isoformat(),
                 }
 
-    async def broadcast_market_data(self, snapshot: MarketDataSnapshot) -> None:
+    def notify_empty_books(self) -> None:
+        """Seeded books already emitted updates. Clear other subscriptions without
+        incrementing the engine sequence or recording synthetic book events.
+        """
+        engine = self.exchange.engine
+        for symbol in self.websocket_connections:
+            book = engine.books[symbol]
+            if book.best_bid_ticks() is None and book.best_ask_ticks() is None:
+                snapshot = MarketDataSnapshot(
+                    symbol=symbol, sequence=engine.market_data_sequence,
+                    timestamp=self.exchange.scheduler.current_time, bid_levels=(), ask_levels=(),
+                )
+                asyncio.create_task(self.broadcast_market_data(snapshot, self.exchange.run_generation))
+
+    async def broadcast_market_data(self, snapshot: MarketDataSnapshot, generation: int) -> None:
         conns = self.websocket_connections.get(snapshot.symbol)
         if not conns:
             return
@@ -306,8 +323,7 @@ class ExchangeAPI:
             "symbol": snapshot.symbol,
             "sequence": snapshot.sequence,
             "timestamp": snapshot.timestamp.isoformat(),
-            "bids": [_format_level(inst, lvl) for lvl in snapshot.bid_levels[:20]],
-            "asks": [_format_level(inst, lvl) for lvl in snapshot.ask_levels[:20]],
+            **_format_depth(inst, snapshot.bid_levels[:20], snapshot.ask_levels[:20]),
             "trades": [
                 {
                     "trade_id": f"TRD{t.id:08d}",
@@ -321,6 +337,8 @@ class ExchangeAPI:
         }
         stale: list[WebSocket] = []
         for ws in list(conns):
+            if generation != self.exchange.run_generation:
+                break
             try:
                 await ws.send_json(message)
             except Exception:

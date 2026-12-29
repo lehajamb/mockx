@@ -13,10 +13,17 @@ from .latency import LatencyScheduler
 from .models import (
     TERMINAL_STATUSES, BookAction, BookEvent, ExecType, ExecutionParams, ExecutionReport,
     Instrument, MarketDataSnapshot, Order, OrderBook, OrderCancelReject, OrderStatus,
-    OrderType, Side, TimeInForce, Trade,
+    OrderType, Side, TimeInForce, Trade, parse_decimal,
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _seed_count(row: Dict[str, Any], field: str) -> int:
+    value = parse_decimal(row[field], field)
+    if value <= 0 or value != value.to_integral_value():
+        raise ValueError(f"{field} must be a positive integer")
+    return int(value)
 
 
 class MatchingEngine:
@@ -77,7 +84,11 @@ class MatchingEngine:
         if not path.is_file():
             raise FileNotFoundError(f"initial_orders_file not found: {path_str}")
         raw = path.read_text(encoding="utf-8")
-        payload = json.loads(raw) if path.suffix.lower() == ".json" else yaml.safe_load(raw)
+        # Keep numeric literals intact until the instrument or integer-grid check.
+        if path.suffix.lower() == ".json":
+            payload = json.loads(raw, parse_float=str)
+        else:
+            payload = yaml.load(raw, Loader=yaml.BaseLoader)
         rows = payload.get("orders", []) if isinstance(payload, dict) else payload
         if not isinstance(rows, list):
             raise ValueError("initial_orders_file must contain a list of order mappings")
@@ -91,8 +102,8 @@ class MatchingEngine:
             if inst is None:
                 raise ValueError(f"Seed row #{idx} references unknown symbol {symbol!r}")
             side = Side(str(row["side"]).upper())
-            price_ticks = int(row["price_ticks"]) if "price_ticks" in row else inst.price_to_ticks(row["price"])
-            qty_lots = int(row["qty_lots"]) if "qty_lots" in row else inst.qty_to_lots(row["qty"])
+            price_ticks = _seed_count(row, "price_ticks") if "price_ticks" in row else inst.price_to_ticks(row["price"])
+            qty_lots = _seed_count(row, "qty_lots") if "qty_lots" in row else inst.qty_to_lots(row["qty"])
             session_id = str(row.get("session_id", "SEED"))
             session_alias = str(row.get("session_alias", "seed"))
             participant_id = str(row.get("participant_id", session_alias))
@@ -165,17 +176,11 @@ class MatchingEngine:
         self.next_order_id += 1
         order.status = OrderStatus.PENDING_NEW
         order.ts_submitted = self.scheduler.current_time
-        key = (order.session_id, order.cl_ord_id)
-        is_duplicate = key in self._claimed_cl_ord_ids
-        if not is_duplicate:
-            self._claimed_cl_ord_ids.add(key)
-            self.cl_ord_index[key] = order.id
         self.orders[order.id] = order
 
         self.scheduler.schedule_command(
             "new",
-            {"order_id": order.id, "expected_version": order.version,
-             "duplicate_cl_ord_id": is_duplicate, "session_alias": order.session_alias},
+            {"order_id": order.id, "expected_version": order.version, "session_alias": order.session_alias},
             self.exec_params.network_latency_ms,
             self.exec_params.engine_latency_ms,
             session_alias=order.session_alias,
@@ -213,25 +218,28 @@ class MatchingEngine:
     def handle_scheduled_command(self, data: Dict[str, Any]) -> None:
         kind = data.get("kind")
         if kind == "new":
-            self.process_order(
-                data["order_id"],
-                expected_version=data.get("expected_version"),
-                duplicate_cl_ord_id=bool(data.get("duplicate_cl_ord_id", False)),
-            )
+            self.process_order(data["order_id"], expected_version=data.get("expected_version"))
         elif kind == "cancel":
             self.process_cancel(data)
         elif kind == "replace":
             self.process_replace(data)
 
-    def process_order(
-        self, order_id: int, *, expected_version: Optional[int] = None, duplicate_cl_ord_id: bool = False
-    ) -> None:
+    def _claim_new_order(self, order: Order) -> bool:
+        # New, cancel and replace must claim IDs in engine processing order.
+        key = (order.session_id, order.cl_ord_id)
+        if key in self._claimed_cl_ord_ids:
+            return self.cl_ord_index.get(key) == order.id
+        self._claimed_cl_ord_ids.add(key)
+        self.cl_ord_index[key] = order.id
+        return True
+
+    def process_order(self, order_id: int, *, expected_version: Optional[int] = None) -> None:
         order = self.orders.get(order_id)
         if order is None or order.status != OrderStatus.PENDING_NEW:
             return
         if expected_version is not None and order.version != expected_version:
             return
-        if duplicate_cl_ord_id:
+        if not self._claim_new_order(order):
             return self._reject_order(order, f"DUPLICATE_CL_ORD_ID: Duplicate ClOrdID {order.cl_ord_id}")
         if self.rng.random() < self.exec_params.reject_prob:
             return self._reject_order(order, "SIMULATED_REJECTION: Simulated rejection")
@@ -357,7 +365,7 @@ class MatchingEngine:
             or not isinstance(new_price_ticks, int) or new_price_ticks <= 0
         ):
             return self._emit_cancel_reject(
-                session_id, session_alias, cl_ord_id, orig_cl_ord_id, order, "2", 2,
+                session_id, session_alias, cl_ord_id, orig_cl_ord_id, order, "2", 99,
                 "Replacement cannot alter immutable fields or use non-positive price/qty",
             )
 
@@ -368,9 +376,9 @@ class MatchingEngine:
         retains_priority = (new_price_ticks == old_price_ticks and effective_qty_lots <= old_qty_lots)
         changed = (effective_qty_lots != old_qty_lots or new_price_ticks != old_price_ticks)
 
-        if retains_priority:
+        if retains_priority or effective_qty_lots == order.filled_qty_lots:
             reduced = old_qty_lots - effective_qty_lots
-            order.qty_lots = effective_qty_lots
+            order.qty_lots, order.price_ticks = effective_qty_lots, new_price_ticks
             order.orig_cl_ord_id, order.cl_ord_id = old_cl_ord_id, cl_ord_id
             order.version += 1
             self.cl_ord_index[req_key] = order.id
@@ -426,7 +434,7 @@ class MatchingEngine:
         filled_this_pass, level_idx = 0, 0
         passive_side = Side.SELL if aggressor.side == Side.BUY else Side.BUY
 
-        while remaining_lots > 0 and filled_this_pass < max_new_fill:
+        while remaining_lots > 0:
             best_level = book.best_level(passive_side)
             if best_level is None:
                 break
@@ -436,8 +444,10 @@ class MatchingEngine:
                 if aggressor.side == Side.SELL and best_level.price_ticks < aggressor.price_ticks:
                     break
 
-            level_removed = False
-            while remaining_lots > 0 and best_level.orders and filled_this_pass < max_new_fill:
+            while remaining_lots > 0 and best_level.orders:
+                capped = filled_this_pass >= max_new_fill
+                if capped and (aggressor.order_type == OrderType.MARKET or aggressor.tif == TimeInForce.IOC):
+                    return trades
                 passive = next(iter(best_level.orders.values()))
 
                 if aggressor.participant_id and aggressor.participant_id == passive.participant_id:
@@ -452,17 +462,16 @@ class MatchingEngine:
                     self._emit_execution_report(self._make_report(
                         passive, exec_type=ExecType.CANCELED, text="Self-trade prevention: passive cancelled"
                     ))
-                    aggressor.canceled_qty_lots += remaining_lots
-                    aggressor.status, aggressor.version = OrderStatus.CANCELLED, aggressor.version + 1
-                    self._emit_execution_report(self._make_report(
-                        aggressor, exec_type=ExecType.CANCELED, text="Self-trade prevention: aggressor cancelled"
-                    ))
+                    self._cancel_remainder(aggressor, "Self-trade prevention: aggressor cancelled")
+                    return trades
+
+                # Check the next executable price before discarding a capped GTC remainder.
+                # If liquidity ran out or the next level is outside the limit, it can rest.
+                if capped:
+                    self._cancel_remainder(aggressor, "Partial fill limit: crossing remainder cancelled")
                     return trades
 
                 match_lots = min(remaining_lots, passive.leaves_qty_lots, max_new_fill - filled_this_pass)
-                if match_lots <= 0:
-                    break
-
                 exec_px = best_level.price_ticks
                 level_removed = book.reduce_order_lots(passive.id, match_lots)
                 self._apply_fill(passive, exec_px, match_lots)
@@ -492,8 +501,6 @@ class MatchingEngine:
                     level_idx += 1
                     break
 
-            if not level_removed and (not best_level.orders or filled_this_pass >= max_new_fill):
-                break
         return trades
 
     @staticmethod
@@ -502,16 +509,17 @@ class MatchingEngine:
         order.filled_notional_tick_lots += price_ticks * qty_lots
         order.status = OrderStatus.FILLED if order.filled_qty_lots >= order.qty_lots else OrderStatus.PARTIAL
 
+    def _cancel_remainder(self, order: Order, text: str) -> None:
+        order.canceled_qty_lots += order.leaves_qty_lots
+        order.status, order.version = OrderStatus.CANCELLED, order.version + 1
+        self._emit_execution_report(self._make_report(order, exec_type=ExecType.CANCELED, text=text))
+
     def _finalize_remainder(self, order: Order, book: OrderBook, *, emit_new_ack: bool = True) -> bool:
         if order.leaves_qty_lots == 0 or order.status in TERMINAL_STATUSES:
             return False
         if order.order_type == OrderType.MARKET or order.tif == TimeInForce.IOC:
-            order.canceled_qty_lots += order.leaves_qty_lots
-            order.status, order.version = OrderStatus.CANCELLED, order.version + 1
             kind = "Market" if order.order_type == OrderType.MARKET else "IOC"
-            self._emit_execution_report(self._make_report(
-                order, exec_type=ExecType.CANCELED, text=f"{kind} order unfilled remainder cancelled"
-            ))
+            self._cancel_remainder(order, f"{kind} order unfilled remainder cancelled")
             return False
 
         send_ack = emit_new_ack and order.filled_qty_lots == 0
@@ -609,6 +617,9 @@ class MatchingEngine:
     def cancel_order(self, order_id: int) -> None:
         order = self.orders.get(order_id)
         if order is not None:
+            # Direct cancellation by internal ID may fence an unprocessed new order.
+            if order.status == OrderStatus.PENDING_NEW and not self._claim_new_order(order):
+                return
             self.process_cancel({
                 "session_id": order.session_id, "session_alias": order.session_alias,
                 "participant_id": order.participant_id,

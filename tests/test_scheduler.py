@@ -58,6 +58,26 @@ async def test_inclusive_run_until_and_zero_delay_cascade():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["new", "cancel", "replace"])
+async def test_odd_network_latency_preserves_both_half_millisecond_legs(kind):
+    scheduler = LatencyScheduler(mode="external", session_delays={"desk": 2})
+    stages = []
+
+    def process(command):
+        stages.append((command["kind"], scheduler.current_time - EPOCH_UTC))
+        scheduler.schedule_outbound(command, network_ms=1)
+
+    scheduler.register_handler("command_arrived", lambda _: stages.append(("arrive", scheduler.current_time - EPOCH_UTC)))
+    scheduler.register_handler("command_process", process)
+    scheduler.register_handler("outbound_report", lambda _: stages.append(("report", scheduler.current_time - EPOCH_UTC)))
+    scheduler.schedule_command(kind, {}, network_ms=1, engine_ms=1, session_alias="desk")
+    await scheduler.run_until(EPOCH_UTC + timedelta(microseconds=3999))
+    assert stages == [("arrive", timedelta(microseconds=2500)), (kind, timedelta(microseconds=3500))]
+    await scheduler.run_until(EPOCH_UTC + timedelta(milliseconds=4))
+    assert stages[-1] == ("report", timedelta(milliseconds=4))
+
+
+@pytest.mark.asyncio
 async def test_realtime_rate_scaling():
     scheduler = LatencyScheduler(mode="realtime", rate=0.5, initial_time=EPOCH_UTC)
     anchor_ns = scheduler._wall_anchor_ns

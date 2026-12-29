@@ -145,6 +145,7 @@
             const bestAsk = (data.asks && data.asks.length) ? data.asks[0].price : null;
             document.getElementById('best-bid').textContent = bestBid ?? '-';
             document.getElementById('best-ask').textContent = bestAsk ?? '-';
+            document.getElementById('mid-price').textContent = data.mid_price ?? '-';
             if (bestBid !== null && bestAsk !== null) {
                 const bidNum = Number.parseFloat(bestBid);
                 const askNum = Number.parseFloat(bestAsk);
@@ -154,10 +155,8 @@
                     2
                 );
                 document.getElementById('spread').textContent = (askNum - bidNum).toFixed(decimals);
-                document.getElementById('mid-price').textContent = ((askNum + bidNum) / 2).toFixed(decimals);
             } else {
                 document.getElementById('spread').textContent = '-';
-                document.getElementById('mid-price').textContent = '-';
             }
             const seq = data.sequence !== undefined ? ` · Seq ${data.sequence}` : '';
             document.getElementById('timestamp').textContent =
