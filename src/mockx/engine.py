@@ -310,11 +310,11 @@ class MatchingEngine:
                 f"Order already in terminal state: {order.status.value}",
             )
 
-        book = self.books[order.symbol]
-        was_resting = book.is_resting(order.id)
         removed_lots = order.leaves_qty_lots
-        if was_resting:
-            book.remove_order(order.id)
+        # A pending order cannot be resting and its symbol may not yet be validated.
+        was_resting = False
+        if order.status != OrderStatus.PENDING_NEW:
+            was_resting = self.books[order.symbol].remove_order(order.id) is not None
 
         old_cl_ord_id = order.cl_ord_id
         order.canceled_qty_lots += removed_lots

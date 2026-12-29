@@ -351,6 +351,68 @@ async def test_version_fenced_pending_cancel_and_terminal_cancel_reject():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "symbol, prior_ids, cancel_id",
+    [
+        ("X", (), "cxl-A-1"),
+        ("X", ("cxl-A-1",), "cxl-A-2"),
+        ("MISSING", (), "cxl-A-1"),
+        ("MISSING", ("cxl-A-1",), "cxl-A-2"),
+        ("MISSING", ("cxl-A-1", "cxl-A-2"), "cxl-A-3"),
+    ],
+)
+async def test_internal_cancel_pending_order_before_symbol_validation(symbol, prior_ids, cancel_id):
+    engine, scheduler, reports, rejects, events = make_engine(network_ms=2, engine_ms=1)
+    inst = engine.add_symbol("X", lot_size="1")
+    prior = {
+        cid: engine.submit_order(new_order(inst, cid, Side.BUY, "4", "100"))
+        for cid in prior_ids
+    }
+    await scheduler.run_until_idle()
+    reports.clear()
+    events.clear()
+    delivered = []
+    scheduler.register_handler("outbound_report", delivered.append)
+
+    target = Instrument.from_config(symbol, lot_size="1")
+    order = new_order(target, "A", Side.BUY, "4", "100")
+    oid = engine.submit_order(order)
+    assert order.status == OrderStatus.PENDING_NEW
+    engine.cancel_order(oid)
+
+    assert (order.status, order.version) == (OrderStatus.CANCELLED, 1)
+    (report,) = reports
+    assert (report.exec_type, report.ord_status) == (ExecType.CANCELED, OrderStatus.CANCELLED)
+    assert (report.order_id, report.symbol, report.orig_cl_ord_id, report.cl_ord_id) == (oid, symbol, "A", cancel_id)
+    assert (report.order_qty_lots, report.cum_qty_lots) == (4, 0)
+    assert (report.canceled_qty_lots, report.leaves_qty_lots) == (4, 0)
+    assert not delivered
+    await scheduler.run_until(scheduler.current_time + timedelta(milliseconds=1))
+    assert delivered == [{"kind": "execution_report", "report": report}]
+
+    # The queued new command must neither resurrect the order nor reject its symbol.
+    await scheduler.run_until_idle()
+    assert (order.status, order.version) == (OrderStatus.CANCELLED, 1)
+    assert (order.filled_qty_lots, order.canceled_qty_lots, order.leaves_qty_lots) == (0, 4, 0)
+    assert reports == [report] and len(delivered) == 1 and not rejects
+    assert not events and engine.market_data_sequence == len(prior)
+    assert "MISSING" not in engine.books
+    book = engine.books["X"]
+    assert [(o.id, o.leaves_qty_lots) for o in book.resting_orders()] == [(i, 4) for i in prior.values()]
+    for cid, owner in {**prior, "A": oid, cancel_id: oid}.items():
+        assert engine.cl_ord_index[("S1", cid)] == owner
+
+    duplicate = new_order(inst, cancel_id, Side.BUY, "1", "99")
+    engine.submit_order(duplicate)
+    live = engine.submit_order(new_order(inst, "B", Side.BUY, "1", "99"))
+    await scheduler.run_until_idle()
+    assert duplicate.status == OrderStatus.REJECTED
+    assert "DUPLICATE_CL_ORD_ID" in duplicate.reject_reason
+    assert engine.cl_ord_index[("S1", cancel_id)] == oid
+    assert book.resting_lots(live) == 1
+
+
+@pytest.mark.asyncio
 async def test_cancel_by_internal_id_cannot_cancel_the_owner_of_a_rejected_duplicate():
     engine, scheduler, reports, _, events = make_engine(network_ms=2, engine_ms=1)
     inst = engine.instruments["BTC-USDT"]
