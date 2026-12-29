@@ -1,0 +1,162 @@
+[01] python engine_cases.py crossed
+partial_fill_prob 0 tif GTC repeated ([('ask', 'NEW', 0, 10), ('ask', 'FILLED', 10, 0), ('bid', 'FILLED', 10, 0)], 2, [], 'ok')
+partial_fill_prob 1 tif IOC repeated ([('ask', 'NEW', 0, 10), ('ask', 'PARTIAL', 7, 3), ('bid', 'PARTIAL', 7, 3), ('bid', 'CANCELLED', 7, 0)], 2, [('ask', 3, 100)], 'ok')
+partial_fill_prob 1 tif GTC repeated ([('ask', 'NEW', 0, 10), ('ask', 'PARTIAL', 7, 3), ('bid', 'PARTIAL', 7, 3)], 2, [('bid', 3, 101), ('ask', 3, 100)], 'Crossed book on X: 101 >= 100')
+Traceback (most recent call last):
+  File "probes\engine_cases.py", line 114, in <module>
+    asyncio.run(dict(crossed=crossed,replace=replace,duplicates=duplicates,seed=seed)[sys.argv[1]]())
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<env>/Lib\asyncio\runners.py", line 196, in run
+    return runner.run(main)
+           ~~~~~~~~~~^^^^^^
+  File "<env>/Lib\asyncio\runners.py", line 119, in run
+    return self._loop.run_until_complete(task)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "<env>/Lib\asyncio\base_events.py", line 725, in run_until_complete
+    return future.result()
+           ~~~~~~~~~~~~~^^
+  File "probes\engine_cases.py", line 55, in crossed
+    assert traces[0][-1]=="ok", traces[0][-1]
+           ^^^^^^^^^^^^^^^^^^^
+AssertionError: Crossed book on X: 101 >= 100
+exit 1
+[03] python feed_price.py
+429496.72 200 {'status': 'time_advanced', 'processed_events': 3, 'current_time': '1970-01-01T00:00:00.005000+00:00'} retry 200 {'status': 'time_advanced', 'processed_events': 0, 'current_time': '1970-01-01T00:00:00.010000+00:00'}
+best bid 429496.72 active 1 orders 1 pending 0 reports 1 next_seq 5
+429496.73 400 {'status': 'error', 'reason': 'Price 429496.73 exceeds ITCH Price(4)'} retry 200 {'status': 'time_advanced', 'processed_events': 0, 'current_time': '1970-01-01T00:00:00.006000+00:00'}
+best bid 429496.73 active 1 orders 0 pending 0 reports 0 next_seq 4
+exit 0
+[04] python queued.py
+before B A queued 0 scheduled 2
+B events 0 book None recorded []
+before B A queued 1 scheduled 0
+B events 3 book 10000 recorded [('B', 'from-A')]
+exit 0
+[06 16] python views.py
+A {'type': 'market_data', 'symbol': 'X', 'sequence': 1, 'timestamp': '1970-01-01T00:00:00.001000+00:00', 'bids': [{'price': '100.00', 'qty': '1', 'strategy_qty': '0', 'market_qty': '1', 'order_count': 1}], 'asks': [], 'trades': []}
+B REST {'symbol': 'X', 'sequence': 1, 'timestamp': '1970-01-01T00:00:00.005000+00:00', 'bids': [], 'asks': [], 'best_bid': None, 'best_ask': None, 'mid_price': None} new connection {'symbol': 'X', 'sequence': 1, 'timestamp': '1970-01-01T00:00:00.005000+00:00', 'bids': [], 'asks': [], 'best_bid': None, 'best_ask': None, 'mid_price': None, 'type': 'market_data', 'trades': []}
+B next old connection event {'type': 'heartbeat', 'symbol': 'X', 'timestamp': '1970-01-01T00:00:00.005000+00:00', 'last_sequence': 1}
+seq 2 best 100.00 100.02 mid REST/HTML/WS payload/DOM 100.01 100.01 100.01 100.01
+seq 2 best 100.00 100.01 mid REST/HTML/WS payload/DOM 100.005 100.005 100.005 100.00
+exit 0
+[07] python engine_cases.py replace
+price 100 seq 3 status FILLED qty/cum/leaves 4 4 0 resting False cancel reject FILLED Order already in terminal state: FILLED
+price 99 seq 3 status PARTIAL qty/cum/leaves 4 4 0 resting False cancel reject PARTIAL Order already in terminal state: PARTIAL
+Traceback (most recent call last):
+  File "probes\engine_cases.py", line 114, in <module>
+    asyncio.run(dict(crossed=crossed,replace=replace,duplicates=duplicates,seed=seed)[sys.argv[1]]())
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<env>/Lib\asyncio\runners.py", line 196, in run
+    return runner.run(main)
+           ~~~~~~~~~~^^^^^^
+  File "<env>/Lib\asyncio\runners.py", line 119, in run
+    return self._loop.run_until_complete(task)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "<env>/Lib\asyncio\base_events.py", line 725, in run_until_complete
+    return future.result()
+           ~~~~~~~~~~~~~^^
+  File "probes\engine_cases.py", line 78, in replace
+    assert r.ord_status.value=="FILLED"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+exit 1
+[08] python feed_session.py
+requested MX00000001 got [(b'A', b'MX00000001'), (b'S', b'R'), (b'S', b'H'), (b'S', b'A'), (b'S', b'G                   5'), (b'Z', b'')]
+login waiting, old run MX00000001 next seq 5
+requested MX00000001 got [(b'A', b'MX00000002'), (b'S', b'R'), (b'S', b'H'), (b'S', b'G                   4'), (b'Z', b'')]
+requested MX00000001 got [(b'J', b'S')]
+exit 0
+[09] python feed_alias.py
+4096 ready, allocated 4096 distinct aliases in 0.201 s
+still in allocate_itch_stock_map symbol 4097 prefix O:AA aliases used 4096 retries 384090
+4097 stopped after 2.019 s
+exit 0
+[10] python timing.py
+A network 0 pending at 1 ms 0 latencies ms [('inbound', 0.0), ('engine', 1.0), ('e2e', 1.0)]
+B network 0 pending at 1 ms 0 latencies ms [('inbound', 0.0), ('engine', 1.0), ('e2e', 1.0)]
+A network 1 pending at 1 ms 0 latencies ms [('inbound', 0.0), ('engine', 1.0), ('e2e', 1.0)]
+B network 1 pending at 1 ms 0 latencies ms [('inbound', 0.0), ('engine', 1.0), ('e2e', 1.0)]
+A network 2 pending at 1 ms 1 latencies ms [('inbound', 1.0), ('engine', 1.0), ('e2e', 3.0)]
+B network 2 pending at 1 ms 1 latencies ms [('inbound', 1.0), ('engine', 1.0), ('e2e', 3.0)]
+A network 3 pending at 1 ms 1 latencies ms [('inbound', 1.0), ('engine', 1.0), ('e2e', 3.0)]
+B network 3 pending at 1 ms 1 latencies ms [('inbound', 1.0), ('engine', 1.0), ('e2e', 3.0)]
+exit 0
+[11] python feed_close.py
+end first True A clock 1970-01-01 00:00:00.025000+00:00
+MX00000001 1 b'O' 0 ns
+MX00000001 4 b'A' 1000000 ns
+MX00000001 5 b'C' 25000000 ns
+MX00000002 1 b'O' 0 ns
+end first False A clock 1970-01-01 00:00:00.025000+00:00
+MX00000001 1 b'O' 0 ns
+MX00000001 4 b'A' 1000000 ns
+MX00000001 5 b'C' 0 ns
+MX00000002 1 b'O' 0 ns
+exit 0
+[14] python engine_cases.py seed
+{'price': 100.75, 'qty': 2} Price 100.75 is not an exact multiple of tick_size 1
+{'price': 100, 'qty': 2.75} Quantity 2.75 is not an exact multiple of lot_size 1
+{'price_ticks': 100.75, 'qty_lots': 2} accepted as [(100, 2)]
+{'price_ticks': 100, 'qty_lots': 2.75} accepted as [(100, 2)]
+Traceback (most recent call last):
+  File "probes\engine_cases.py", line 114, in <module>
+    asyncio.run(dict(crossed=crossed,replace=replace,duplicates=duplicates,seed=seed)[sys.argv[1]]())
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<env>/Lib\asyncio\runners.py", line 196, in run
+    return runner.run(main)
+           ~~~~~~~~~~^^^^^^
+  File "<env>/Lib\asyncio\runners.py", line 119, in run
+    return self._loop.run_until_complete(task)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "<env>/Lib\asyncio\base_events.py", line 725, in run_until_complete
+    return future.result()
+           ~~~~~~~~~~~~~^^
+  File "probes\engine_cases.py", line 111, in seed
+    assert not accepted, accepted
+           ^^^^^^^^^^^^
+AssertionError: [{'price_ticks': 100.75, 'qty_lots': 2}, {'price_ticks': 100, 'qty_lots': 2.75}]
+exit 1
+[17] python engine_grid.py
+step 0.3333333333333333333333333333 9 steps exactly 29999999999999999999999999997/10000000000000000000000000000
+control Price 1 is not an exact multiple of tick_size 0.3333333333333333333333333333
+price_to_ticks accepted 3 as 9
+control Quantity 1 is not an exact multiple of lot_size 0.3333333333333333333333333333
+qty_to_lots accepted 3 as 9
+Traceback (most recent call last):
+  File "probes\engine_grid.py", line 24, in <module>
+    assert not accepted, accepted
+           ^^^^^^^^^^^^
+AssertionError: ['price_to_ticks', 'qty_to_lots']
+exit 1
+[control] python isolation.py
+East t3 1 50.0 2 0.5000
+West t3 0 0.0 1 1.0000
+East t10 GlimpseCut(session_name='MX00000001', timestamp=datetime.datetime(1970, 1, 1, 0, 0, 0, 10000, tzinfo=datetime.timezone.utc), next_itch_sequence=8, orders=(GlimpseOrderView(symbol='BTC-USDT', order_ref_num=1, side=<Side.SELL: 'SELL'>, qty_lots=5000, price_ticks=10000),)) rows {'orderbook': 2, 'trades': 1, 'orders': 2, 'latency': 0}
+West t10 GlimpseCut(session_name='MX00000001', timestamp=datetime.datetime(1970, 1, 1, 0, 0, 0, 10000, tzinfo=datetime.timezone.utc), next_itch_sequence=8, orders=(GlimpseOrderView(symbol='BTC-USDT', order_ref_num=1, side=<Side.SELL: 'SELL'>, qty_lots=5000, price_ticks=10000),)) rows {'orderbook': 2, 'trades': 1, 'orders': 2, 'latency': 0}
+schema requests 8
+b'East' ILP bytes 1021 tag count 5
+ILP trade volume 50.0
+b'West' ILP bytes 1021 tag count 5
+ILP trade volume 50.0
+exit 0
+[02b] python engine_cases.py duplicates
+drain True [('A', 'NEW', None), ('C', 'CANCELLED', 'Order cancelled by request'), ('C', 'REJECTED', 'DUPLICATE_CL_ORD_ID: Duplicate ClOrdID C')] bids []
+drain False [('A', 'NEW', None), ('C', 'NEW', 'Duplicate ClOrdID: C'), ('C', 'NEW', None)] bids [(100, 1), (99, 2)]
+Traceback (most recent call last):
+  File "probes\engine_cases.py", line 114, in <module>
+    asyncio.run(dict(crossed=crossed,replace=replace,duplicates=duplicates,seed=seed)[sys.argv[1]]())
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<env>/Lib\asyncio\runners.py", line 196, in run
+    return runner.run(main)
+           ~~~~~~~~~~^^^^^^
+  File "<env>/Lib\asyncio\runners.py", line 119, in run
+    return self._loop.run_until_complete(task)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "<env>/Lib\asyncio\base_events.py", line 725, in run_until_complete
+    return future.result()
+           ~~~~~~~~~~~~~^^
+  File "probes\engine_cases.py", line 94, in duplicates
+    assert not snapshots[-1].bid_levels
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+exit 1

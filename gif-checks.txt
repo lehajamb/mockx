@@ -1,0 +1,17 @@
+01.gif 13 distinct frames 6460 ms, loop 0, matched renderer 220061
+02.gif 13 distinct frames 6460 ms, loop 0, matched renderer 214709
+03.gif 13 distinct frames 6460 ms, loop 0, matched renderer 197824
+04.gif 13 distinct frames 6460 ms, loop 0, matched renderer 215355
+05.gif 13 distinct frames 6460 ms, loop 0, matched renderer 200532
+06.gif 13 distinct frames 6460 ms, loop 0, matched renderer 219070
+07.gif 13 distinct frames 6460 ms, loop 0, matched renderer 189517
+08.gif 13 distinct frames 6460 ms, loop 0, matched renderer 207603
+09.gif 13 distinct frames 6460 ms, loop 0, matched renderer 222006
+10.gif 13 distinct frames 6460 ms, loop 0, matched renderer 205653
+11.gif 13 distinct frames 6460 ms, loop 0, matched renderer 225386
+12.gif 13 distinct frames 6460 ms, loop 0, matched renderer 195824
+13.gif 13 distinct frames 6460 ms, loop 0, matched renderer 200309
+14.gif 13 distinct frames 6460 ms, loop 0, matched renderer 200359
+15.gif 13 distinct frames 6460 ms, loop 0, matched renderer 220812
+16.gif 13 distinct frames 6460 ms, loop 0, matched renderer 220035
+17.gif 13 distinct frames 6460 ms, loop 0, matched renderer 215966

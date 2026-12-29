@@ -1,0 +1,53 @@
+[02 05 12 13] python fix_wire.py
+off_grid_vs_wrong_side
++0ms {'35': 'A'}
++25ms {'35': '8', '11': 'A', '37': 'ORD00000001', '39': '0', '60': '19700101-00:00:00.015', '150': '0'}
++25ms {'35': '9', '11': 'C', '37': 'NONE', '39': '8', '41': 'A', '58': 'Price 100.005 is not an exact multiple of tick_size 0.01', '60': '19700101-00:00:00.025', '102': '99'}
++50ms {'35': '9', '11': 'B', '37': 'ORD00000001', '39': '0', '41': 'A', '58': 'Replacement cannot alter immutable fields or use non-positive price/qty', '60': '19700101-00:00:00.040', '102': '2'}
+resting [('A', 'NEW')]
+wrong-side rejection dictionary meaning BROKER_CREDIT
+reverse_cancel_lead_6ms
++25ms {'35': '8', '11': 'B', '37': 'ORD00000001', '39': '4', '41': 'A', '58': 'Order cancelled by request', '60': '19700101-00:00:00.015', '150': '4'}
+resting []
+reverse_cancel_lead_16ms
++25ms {'35': '9', '11': 'B', '37': 'NONE', '39': '8', '41': 'A', '58': 'Unknown order: A', '60': '19700101-00:00:00.015', '102': '1'}
++41ms {'35': '8', '11': 'A', '37': 'ORD00000001', '39': '0', '60': '19700101-00:00:00.031', '150': '0'}
+resting [('A', 'NEW')]
+duplicate_lead_6ms
++25ms {'35': '8', '11': 'A', '37': 'ORD00000001', '39': '0', '60': '19700101-00:00:00.015', '150': '0'}
++50ms {'35': '9', '11': 'C', '37': 'ORD00000001', '39': '0', '41': 'A', '58': 'Duplicate ClOrdID: C', '60': '19700101-00:00:00.040', '102': '6'}
++56ms {'35': '8', '11': 'C', '37': 'ORD00000002', '39': '0', '60': '19700101-00:00:00.046', '150': '0'}
+resting [('A', 'NEW'), ('C', 'NEW')]
+duplicate_lead_16ms
++25ms {'35': '8', '11': 'A', '37': 'ORD00000001', '39': '0', '60': '19700101-00:00:00.015', '150': '0'}
++50ms {'35': '8', '11': 'C', '37': 'ORD00000001', '39': '4', '41': 'A', '58': 'Order cancelled by request', '60': '19700101-00:00:00.040', '150': '4'}
++66ms {'35': '8', '11': 'C', '37': 'ORD00000002', '39': '8', '58': 'DUPLICATE_CL_ORD_ID: Duplicate ClOrdID C', '60': '19700101-00:00:00.056', '103': '6', '150': '8'}
+resting []
+trade
++50ms {'35': '8', '11': 'T', '37': 'ORD00000002', '39': '2', '60': '19700101-00:00:00.040', '150': 'F'}
+trade dictionary validated TRD00000001
+resting []
+unsupported
++0ms {'35': 'j', '58': 'Unsupported MsgType: H', '380': '3'}
+372 required True present False
+dictionary validation FIXException Required tag missing
+dictionary validated on adding 372=H to copy
++0ms {'35': '5'}
+stopped
+done
+exit 0
+[15] python fix_literal.py
+off_grid_vs_wrong_side
++0ms {'35': 'A'}
+literal-new
++0ms {'35': '8', '11': 'UNKNOWN', '37': 'NONE', '39': '8', '58': 'Missing ClOrdID (11)', '60': '19700101-00:00:00.000', '103': '99', '150': '8'}
+literal UNKNOWN 35=D order rows 0
+resting []
+literal-replace
++25ms {'35': '8', '11': 'A', '37': 'ORD00000001', '39': '0', '60': '19700101-00:00:00.015', '150': '0'}
++50ms {'35': '8', '11': 'UNKNOWN', '37': 'ORD00000001', '39': '0', '41': 'A', '58': 'Order replaced by request', '60': '19700101-00:00:00.040', '150': '5'}
+resting [('UNKNOWN', 'NEW')]
++50ms {'35': '5'}
+stopped
+done
+exit 0

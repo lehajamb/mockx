@@ -1,0 +1,12 @@
+Coverage checklist, revision df4b6a7be12b0c2df500b1af230145bab99102e9
+[x] Models, precision, order book, queue priority, matching, self-cross, IOC, accounting and seed loading. Invariants and deterministic replay probes.
+[x] External and realtime scheduler, inclusive deadlines, per-session and network delays. Realtime scaling via the controlled clock test, no long wall-clock load run.
+[x] FIX gateway, participant mapping, callback wiring, FIX config and relevant FIX44 fields. Actual loopback D/F/G/H and report validation. No exhaustive certification of every field.
+[x] Sessions and isolation. Parsed FIX queue reset tested with the real queue and worker, no socket. Two independent instances with identical seeds, different delays and tags.
+[x] REST, WebSocket, stats, UI. ASGI client, persistent and new subscriptions, rendered JS via Node with minimal DOM. No browser compatibility testing.
+[x] ITCH, GLIMPSE, aliasing, sequencing, snapshot cut, rotation. UDP unicast and Soup on loopback. Multicast routing outside coverage.
+[x] RAM, DDL, QuestDB client and batch output. Two exchanges sent separate ILP v2 payloads to a disposable HTTP collector. No live database persistence or query check.
+[x] CLI, YAML/JSON, environment, packaging, Dockerfile, Compose, README, example diagrams and playground. Documentation read for intent. Illustrative animations not executed.
+[partial] Built the Python wheel. Docker Linux engine unavailable, so no image build completion, container/QuestDB stack or container-level network checks. Client repositories intentionally excluded.
+Suite: 16 passed in 5.33 s. Sandbox-only QuickFIX 0xc0000008 at stop. Separate 15 non-wire tests passed in sandbox.
+Review copy verified byte-for-byte against 31 tracked files, checkout clean.
