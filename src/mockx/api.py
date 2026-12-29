@@ -204,9 +204,9 @@ class ExchangeAPI:
                 await websocket.close(code=1008)
                 return
             await websocket.accept()
-            self.websocket_connections.setdefault(symbol, set()).add(websocket)
             try:
                 async with self.exchange.lock:
+                    self.websocket_connections.setdefault(symbol, set()).add(websocket)
                     book = self.exchange.engine.books[symbol]
                     inst = self.exchange.engine.instruments[symbol]
                     initial = _format_book_payload(
@@ -294,7 +294,21 @@ class ExchangeAPI:
                     "current_time": self.exchange.scheduler.current_time.isoformat(),
                 }
 
-    async def broadcast_market_data(self, snapshot: MarketDataSnapshot) -> None:
+    def notify_empty_books(self) -> None:
+        """Seeded books already emitted updates. Clear other subscriptions without
+        incrementing the engine sequence or recording synthetic book events.
+        """
+        engine = self.exchange.engine
+        for symbol in self.websocket_connections:
+            book = engine.books[symbol]
+            if book.best_bid_ticks() is None and book.best_ask_ticks() is None:
+                snapshot = MarketDataSnapshot(
+                    symbol=symbol, sequence=engine.market_data_sequence,
+                    timestamp=self.exchange.scheduler.current_time, bid_levels=(), ask_levels=(),
+                )
+                asyncio.create_task(self.broadcast_market_data(snapshot, self.exchange.run_generation))
+
+    async def broadcast_market_data(self, snapshot: MarketDataSnapshot, generation: int) -> None:
         conns = self.websocket_connections.get(snapshot.symbol)
         if not conns:
             return
@@ -321,6 +335,8 @@ class ExchangeAPI:
         }
         stale: list[WebSocket] = []
         for ws in list(conns):
+            if generation != self.exchange.run_generation:
+                break
             try:
                 await ws.send_json(message)
             except Exception:
